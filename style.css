@@ -4202,3 +4202,24 @@ button.plan-row { cursor: pointer; }
 .goal-owner { color: var(--text-dim); font-size: 14px; margin: 4px 0 8px; }
 .goal-owner.goal-owner-locked { color: var(--accent-sleep); font-weight: 600; }
 #goalClaim.armed { border-color: var(--accent-sleep); color: var(--accent-sleep); }
+.goal-plan-offer {
+  background: linear-gradient(135deg, #1f2a24, #182028);
+  border: 1px solid #33564a;
+  border-radius: var(--radius-md);
+  margin-bottom: 10px;
+  padding: 14px 16px;
+}
+.goal-plan-list { margin: 4px 0 0; padding-left: 1.3em; font-size: 15px; }
+.goal-plan-list li { padding: 3px 0; overflow-wrap: anywhere; }
+.goal-plan-hint { color: var(--text-faint); font-size: 13px; margin: 8px 0 0; }
+.goal-plan-banner {
+  background: #1f2a24;
+  border: 1px solid #33564a;
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  width: 100%;
+}
