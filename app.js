@@ -320,6 +320,9 @@
   var GOALS_PLAN_KEY = "baby-tracker-goals-plan";
   var GOALS_PROGRESS_KEY = "baby-tracker-goals-progress";
   var PLAN_NUDGE_KEY = "baby-tracker-plan-nudge";
+  var TONIGHT_OPEN_KEY = "baby-tracker-tonight-open";
+  // Tonight's plan shows from this long before its first step.
+  var TONIGHT_LEAD_MS = 60 * 60 * 1000;
   var SUGGESTED_GOALS = ["Self-settling", "Longer night stretch", "Consistent bedtime", "Fewer night feeds"];
   // A gap this far past the planned wake window is worth colouring rather
   // than merely stating: past it a baby is not a little late for a nap, she
@@ -490,7 +493,7 @@
   // the browser actually loaded. Opened straight from disk there is no query,
   // which is what the fallback is for — a test keeps it level with the HTML.
   var APP_VERSION = (function () {
-    var fallback = "142";
+    var fallback = "143";
     var src = document.currentScript ? document.currentScript.src : "";
     var m = /[?&]v=([^&#]+)/.exec(src);
     return m ? decodeURIComponent(m[1]) : fallback;
@@ -2582,6 +2585,10 @@
     goalPlanIgnore: document.getElementById("goalPlanIgnore"),
     tonightPlanGoal: document.getElementById("tonightPlanGoal"),
     tonightPlanList: document.getElementById("tonightPlanList"),
+    tonightPlanToggle: document.getElementById("tonightPlanToggle"),
+    tonightPlanArrow: document.getElementById("tonightPlanArrow"),
+    tonightPlanBody: document.getElementById("tonightPlanBody"),
+    tonightPlanGoals: document.getElementById("tonightPlanGoals"),
     routineProgress: document.getElementById("routineProgress"),
     routineSlots: document.getElementById("routineSlots"),
     routineAddSleep: document.getElementById("routineAddSleep"),
@@ -4606,15 +4613,29 @@
     return out;
   }
 
+  // Per phone, and remembered: whether the card is opened out. Folded to one
+  // line unless somebody on this phone has asked for more.
+  function loadTonightOpen() {
+    try { return localStorage.getItem(TONIGHT_OPEN_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  var tonightOpen = loadTonightOpen();
+
   function renderTonightPlan() {
     var now = new Date();
     var rows = planStepsToday(now);
-    el.tonightPlan.hidden = !rows.length;
-    if (!rows.length) return;
+    // Out of the way until an hour before the first step of the plan day; it
+    // then stays until the day ends at six in the morning.
+    var showing = rows.length > 0 && +now >= +rows[0].at - TONIGHT_LEAD_MS;
+    el.tonightPlan.hidden = !showing;
+    if (!showing) return;
     var goals = [];
     rows.forEach(function (r) { if (goals.indexOf(r.goal) === -1) goals.push(r.goal); });
+    var next = rows.filter(function (r) { return r.at > now; })[0];
     var sub = "";
-    if (goals.length === 1) {
+    if (!tonightOpen) {
+      sub = next ? "next " + next.step.at : "done for tonight";
+    } else if (goals.length === 1) {
       var g = goals[0];
       sub = g.title;
       var today = planDayKey(now);
@@ -4629,7 +4650,10 @@
       sub = goals.length + " goals";
     }
     el.tonightPlanGoal.textContent = sub;
-    var next = rows.filter(function (r) { return r.at > now; })[0];
+    el.tonightPlanArrow.textContent = tonightOpen ? "▾" : "▸";
+    el.tonightPlanToggle.setAttribute("aria-expanded", tonightOpen ? "true" : "false");
+    el.tonightPlanBody.hidden = !tonightOpen;
+    el.tonightPlan.classList.toggle("tp-folded", !tonightOpen);
     el.tonightPlanList.innerHTML = rows.map(function (r) {
       var cls = r === next ? "tp-next" : r.at <= now ? "tp-past" : "";
       var tag = goals.length > 1 ? '<span class="tp-tag">' + escapeHtml(r.goal.title) + '</span>' : "";
@@ -4640,14 +4664,13 @@
     }).join("");
   }
 
-  el.tonightPlan.addEventListener("click", function () {
-    openRoutine();
+  el.tonightPlanToggle.addEventListener("click", function () {
+    tonightOpen = !tonightOpen;
+    try { localStorage.setItem(TONIGHT_OPEN_KEY, tonightOpen ? "1" : "0"); } catch (e) { /* only a convenience */ }
+    renderTonightPlan();
   });
-  el.tonightPlan.addEventListener("keydown", function (ev) {
-    if (ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      openRoutine();
-    }
+  el.tonightPlanGoals.addEventListener("click", function () {
+    openRoutine();
   });
 
   // ---------- goals: a nudge at each timed step ----------

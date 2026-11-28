@@ -179,11 +179,20 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
       in: (li.querySelector('.tp-in') || {}).textContent || '' }))
   }));
   let tp = await tonight();
+  ok('tonight\'s plan starts folded to one line naming the next step', !tp.hidden && tp.sub === 'next 20:15' &&
+    await page.evaluate(() => document.getElementById('tonightPlanBody').hidden), tp.sub);
+  await page.click('#tonightPlanToggle'); await page.waitForTimeout(150);
+  tp = await tonight();
+  ok('tapped, it opens out', await page.evaluate(() => !document.getElementById('tonightPlanBody').hidden));
   ok('tonight\'s plan shows the timed steps, two in the morning last', !tp.hidden &&
     tp.rows.map(r => r.at).join() === '19:50,20:15,22:45,02:00', tp);
   ok('what has gone by is struck through and the next one is marked', tp.rows[0].cls === 'tp-past' &&
     tp.rows[1].cls === 'tp-next' && /^in 1[12]m$/.test(tp.rows[1].in), tp.rows);
   ok('with the goal and the day of the plan', tp.sub === 'Long night · day 1 of 14', tp.sub);
+
+  await page.reload(); await page.waitForTimeout(300);
+  ok('and stays open on this phone', await page.evaluate(() => !document.getElementById('tonightPlanBody').hidden &&
+    localStorage.getItem('baby-tracker-tonight-open') === '1'));
 
   // ---------- the nudge ----------
   await openRoutine();
@@ -223,6 +232,25 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
     prompt.indexOf('Plan for Long night: 19:50 Bottle 150 ml; 20:15 Bedtime; 22:45 Dream feed; 02:00 Check on her') !== -1,
     prompt.slice(0, 600));
   await ctx.close();
+
+  // ---------- out of the way until an hour before the first step ----------
+  const ectx = await b.newContext({ viewport: { width: 390, height: 950 }, timezoneId: TZ });
+  await ectx.clock.install({ time: new Date(2026, 10, 28, 18, 40) });
+  const e = await ectx.newPage();
+  e.on('pageerror', x => errs.push('early: ' + x.message));
+  await e.goto(APP);
+  await e.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('baby-tracker-goals', JSON.stringify({ items: [{ title: 'Long night', status: 'active',
+      plan: [{ text: 'Dream feed', at: '22:45' }, { text: 'Bottle', at: '19:50' }] }], updatedAt: '2026-11-28T10:00:00.000Z' }));
+  });
+  await e.goto(APP); await e.waitForTimeout(300);
+  ok('at 18:40, with the first step at 19:50, tonight\'s plan is not shown',
+    await e.evaluate(() => document.getElementById('tonightPlan').hidden));
+  await e.clock.runFor(11 * 60 * 1000); await e.waitForTimeout(200);
+  ok('from 18:50 it is', await e.evaluate(() => !document.getElementById('tonightPlan').hidden &&
+    document.getElementById('tonightPlanGoal').textContent === 'next 19:50'));
+  await ectx.close();
 
   // ---------- two things that come through sync ----------
   const sctx = await b.newContext({ viewport: { width: 390, height: 950 }, timezoneId: TZ });
