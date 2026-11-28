@@ -15,7 +15,8 @@ const TZ = process.env.TZ || 'UTC';
 
 const LOG = 'baby-tracker-log.json';
 const PROGRESS = 'goals-progress.json';
-const gh = { file: null, sha: null, n: 0, progress: null };
+const PLAN = 'goals-plan.json';
+const gh = { file: null, sha: null, n: 0, progress: null, plan: null, planSha: 'q1' };
 
 function store(text) {
   gh.n++;
@@ -35,6 +36,7 @@ function answer(url, method, body) {
   if (path === '' && method === 'GET') {
     const list = gh.file === null ? [] : [{ type: 'file', name: LOG, sha: gh.sha }];
     if (gh.progress) list.push({ type: 'file', name: PROGRESS, sha: 'p' + gh.progress.length });
+    if (gh.plan) list.push({ type: 'file', name: PLAN, sha: gh.planSha });
     return reply(200, list);
   }
   if (path === PROGRESS && method === 'GET') {
@@ -43,6 +45,11 @@ function answer(url, method, body) {
       content: Buffer.from(gh.progress).toString('base64') });
   }
   if (path === PROGRESS) return reply(403, {});   // the app must never write it
+  if (path === PLAN && method === 'GET') {
+    if (!gh.plan) return reply(404, {});
+    return reply(200, { name: PLAN, sha: gh.planSha, encoding: 'base64', content: Buffer.from(gh.plan).toString('base64') });
+  }
+  if (path === PLAN) return reply(403, {});
   if (path !== LOG) return reply(404, {});
   if (method === 'GET') {
     if (gh.file === null) return reply(404, {});
@@ -295,7 +302,76 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
   await p.waitForTimeout(250);
   ok('once the file is gone, so is the block', await p.evaluate(() =>
     !document.querySelector('.goal-progress') && !localStorage.getItem('baby-tracker-goals-progress')));
+
+  // ---------- a plan proposed by the diary chat ----------
+  await p.evaluate(() => document.getElementById('routineBack').click());
+  gh.plan = JSON.stringify({ updatedAt: '2026-11-29T09:00:00Z', note: 'Two weeks, then review',
+    items: [{ title: 'Long night', target: 'One stretch of 4 hours', start: '2026-11-29', review: '2026-12-13',
+      plan: [{ text: 'Dream feed', at: '22:30' }, { text: 'Bedtime', at: '20:00' }, { text: 'Wait 3 h' }] },
+      { title: 'Self-settling', status: 'paused' }] });
+  await sync();
+  ok('a new plan is announced on the main screen of the phone that sets the goals',
+    await p.isVisible('#goalPlanBanner'));
+  let before = await p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-goals')).items.map(g => g.title).join());
+  ok('and nothing changes until somebody says so', before === 'Long night,Fewer night feeds', before);
+  await p.click('#goalPlanBanner'); await p.waitForTimeout(250);
+  const offer = await p.evaluate(() => ({ shown: !document.getElementById('goalPlanOffer').hidden,
+    rows: Array.from(document.querySelectorAll('#goalPlanList li')).map(li => li.textContent),
+    note: document.getElementById('goalPlanNote').textContent }));
+  ok('the offer lists the goals it would set', offer.shown &&
+    offer.rows.join('|') === 'Long night — 3 steps|Self-settling — paused' && offer.note === 'Two weeks, then review', offer);
+  await p.click('#goalPlanApply'); await p.waitForTimeout(200);
+  const applied = await p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-goals')));
+  ok('applied, it becomes the goals, signed by this phone', applied.items.map(g => g.title).join() === 'Long night,Self-settling' &&
+    applied.by === 'Evgeny' && applied.items[0].plan.length === 3 && applied.items[0].review === '2026-12-13' &&
+    applied.items[1].status === 'paused', applied);
+  ok('a goal it already had keeps its id', applied.items[0].id === 'g1', applied.items[0].id);
+  ok('and the offer goes', await p.evaluate(() => document.getElementById('goalPlanOffer').hidden &&
+    document.getElementById('goalPlanBanner').hidden));
+  await sync();
+  ok('the applied goals go up for the other phone', JSON.parse(gh.file).goals.items[0].plan.length === 3);
+  ok('the same file is not offered again', await p.evaluate(() => document.getElementById('goalPlanOffer').hidden));
+
+  gh.planSha = 'q2';
+  gh.plan = JSON.stringify({ items: [{ title: 'Something else' }] });
+  await p.evaluate(() => document.getElementById('routineBack').click());
+  await sync();
+  await p.evaluate(() => document.getElementById('routineOpen').click()); await p.waitForTimeout(250);
+  ok('a changed file is offered again', await p.evaluate(() => !document.getElementById('goalPlanOffer').hidden));
+  await p.click('#goalPlanIgnore'); await p.waitForTimeout(200);
+  const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-goals')).items.map(g => g.title).join());
+  ok('ignored, the goals stay as they were', kept === 'Long night,Self-settling' &&
+    await p.evaluate(() => document.getElementById('goalPlanOffer').hidden), kept);
   await sctx.close();
+
+  // A phone that does not set the goals is never offered one.
+  const octx = await b.newContext({ viewport: { width: 390, height: 950 }, timezoneId: TZ });
+  await octx.exposeFunction('__gh', (url, method, body) => answer(url, method, body));
+  await octx.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = (url, opts) => {
+      url = String(url);
+      if (url.indexOf('api.github.com') === -1) return real(url, opts);
+      return window.__gh(url, (opts && opts.method) || 'GET', (opts && opts.body) || null)
+        .then(r => new Response(r.body, { status: r.status }));
+    };
+  });
+  gh.planSha = 'q3';
+  const o = await octx.newPage();
+  o.on('pageerror', e => errs.push('other: ' + e.message));
+  await o.goto(APP);
+  await o.evaluate(() => {
+    localStorage.clear();
+    localStorage.setItem('baby-tracker-author', 'Anna');
+    localStorage.setItem('baby-tracker-sync', JSON.stringify({ repo: 'us/log', token: 'x', sha: null }));
+  });
+  await o.goto(APP);
+  await o.waitForFunction(() => /synced|Synced/i.test(document.getElementById('syncStatus').textContent),
+    null, { timeout: 20000 }).catch(() => {});
+  await o.waitForTimeout(400);
+  ok('the other phone is not offered it', await o.evaluate(() => document.getElementById('goalPlanBanner').hidden &&
+    JSON.parse(localStorage.getItem('baby-tracker-goals')).owner === 'Evgeny'));
+  await octx.close();
 
   ok('no page errors', errs.length === 0, errs);
   await b.close();

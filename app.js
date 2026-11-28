@@ -313,6 +313,11 @@
   // Written once a week by the diary chat into the synced repository; read
   // here, never written.
   var GOALS_PROGRESS_PATH = "goals-progress.json";
+  // A plan the diary chat proposes, in the same shape as the goals. Offered
+  // on the phone that sets the goals, and taken only when somebody there
+  // says so; this phone never writes it.
+  var GOALS_PLAN_PATH = "goals-plan.json";
+  var GOALS_PLAN_KEY = "baby-tracker-goals-plan";
   var GOALS_PROGRESS_KEY = "baby-tracker-goals-progress";
   var PLAN_NUDGE_KEY = "baby-tracker-plan-nudge";
   var SUGGESTED_GOALS = ["Self-settling", "Longer night stretch", "Consistent bedtime", "Fewer night feeds"];
@@ -485,7 +490,7 @@
   // the browser actually loaded. Opened straight from disk there is no query,
   // which is what the fallback is for — a test keeps it level with the HTML.
   var APP_VERSION = (function () {
-    var fallback = "141";
+    var fallback = "142";
     var src = document.currentScript ? document.currentScript.src : "";
     var m = /[?&]v=([^&#]+)/.exec(src);
     return m ? decodeURIComponent(m[1]) : fallback;
@@ -2568,6 +2573,13 @@
     planNudgeOn: document.getElementById("planNudgeOn"),
     planNudgeState: document.getElementById("planNudgeState"),
     tonightPlan: document.getElementById("tonightPlan"),
+    goalPlanBanner: document.getElementById("goalPlanBanner"),
+    goalPlanOffer: document.getElementById("goalPlanOffer"),
+    goalPlanWhen: document.getElementById("goalPlanWhen"),
+    goalPlanList: document.getElementById("goalPlanList"),
+    goalPlanNote: document.getElementById("goalPlanNote"),
+    goalPlanApply: document.getElementById("goalPlanApply"),
+    goalPlanIgnore: document.getElementById("goalPlanIgnore"),
     tonightPlanGoal: document.getElementById("tonightPlanGoal"),
     tonightPlanList: document.getElementById("tonightPlanList"),
     routineProgress: document.getElementById("routineProgress"),
@@ -4045,6 +4057,7 @@
     }).join("");
     el.goalSuggest.hidden = !offer.length;
     renderPlanNudge();
+    renderGoalsPlanOffer();
 
     // Who sets them, and the one button that changes that.
     var owner = goalsState.owner;
@@ -4439,6 +4452,137 @@
       if (!el.screenRoutine.hidden) renderGoals();
     });
   }
+
+  // ---------- goals: a plan proposed by the diary chat ----------
+
+  // goals-plan.json: { updatedAt, note, items: [cards as in goals.items] }.
+  // Kept here once read, with the sha it came with and the last sha somebody
+  // on this phone answered — applied or ignored — so the same file is never
+  // offered twice and a changed one is offered afresh. This phone's alone:
+  // never synced, exported or shared.
+  function loadGoalsPlan() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(GOALS_PLAN_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return { sha: String(raw.sha || ""), answered: String(raw.answered || ""),
+          data: raw.data ? sanitiseGoalsPlan(raw.data) : null };
+      }
+    } catch (e) { /* read again on the next sync */ }
+    return { sha: "", answered: "", data: null };
+  }
+
+  function sanitiseGoalsPlan(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    var items = sanitiseGoals(raw.items);
+    if (!items.length) return null;
+    var at = new Date(String(raw.updatedAt || ""));
+    return { items: items, note: cleanText(raw.note, 200),
+      updatedAt: isNaN(at.getTime()) ? "" : at.toISOString() };
+  }
+
+  var goalsPlan = loadGoalsPlan();
+
+  function storeGoalsPlan() {
+    try {
+      localStorage.setItem(GOALS_PLAN_KEY, JSON.stringify(goalsPlan));
+    } catch (e) { /* offered from memory until the next sync */ }
+  }
+
+  // Something to offer: a plan read and not yet answered, on a phone that
+  // may change the goals.
+  function goalsPlanWaiting() {
+    return !!(goalsPlan.data && goalsPlan.sha && goalsPlan.sha !== goalsPlan.answered && canEditGoals());
+  }
+
+  function syncGoalsPlan(config, listing) {
+    if (!listing) return Promise.resolve();
+    var sha = listing.planSha || null;
+    var redraw = function () {
+      if (!el.screenRoutine.hidden) renderGoals();
+      renderGoalsPlanBanner();
+    };
+    if (!sha) {
+      if (goalsPlan.data) {
+        goalsPlan.data = null;
+        goalsPlan.sha = "";
+        storeGoalsPlan();
+        redraw();
+      }
+      return Promise.resolve();
+    }
+    if (goalsPlan.sha === sha) return Promise.resolve();
+    return getRemoteFile(config, GOALS_PLAN_PATH).then(function (got) {
+      if (!got) return;
+      var parsed = null;
+      try { parsed = JSON.parse(got.text); } catch (e) { parsed = null; }
+      goalsPlan.sha = got.sha || sha;
+      goalsPlan.data = sanitiseGoalsPlan(parsed);
+      storeGoalsPlan();
+      redraw();
+    });
+  }
+
+  function goalsPlanSummary(goal) {
+    var bits = [];
+    if (goal.status !== "active") bits.push(goal.status);
+    if (goal.plan.length) bits.push(goal.plan.length + (goal.plan.length === 1 ? " step" : " steps"));
+    return goal.title + (bits.length ? " — " + bits.join(", ") : "");
+  }
+
+  function renderGoalsPlanOffer() {
+    var waiting = goalsPlanWaiting();
+    el.goalPlanOffer.hidden = !waiting;
+    if (!waiting) return;
+    var d = goalsPlan.data;
+    el.goalPlanWhen.textContent = d.updatedAt ? "written " + shortDayMonth(dayKeyOf(new Date(d.updatedAt))) : "";
+    el.goalPlanList.innerHTML = d.items.map(function (g) {
+      return '<li>' + escapeHtml(goalsPlanSummary(g)) + '</li>';
+    }).join("");
+    el.goalPlanNote.hidden = !d.note;
+    el.goalPlanNote.textContent = d.note;
+  }
+
+  function renderGoalsPlanBanner() {
+    el.goalPlanBanner.hidden = !goalsPlanWaiting();
+  }
+
+  // Taken as the goals in full, in its order, and signed by this phone like
+  // any change made here. A goal already here under the same title keeps its
+  // id when the plan gives none, so the weekly progress still finds it.
+  function applyGoalsPlan() {
+    if (!goalsPlanWaiting()) return;
+    var have = {};
+    routineGoals().forEach(function (g) { if (g.id) have[g.title.toLowerCase()] = g.id; });
+    var items = JSON.parse(JSON.stringify(goalsPlan.data.items)).map(function (g) {
+      if (!g.id && have[g.title.toLowerCase()]) g.id = have[g.title.toLowerCase()];
+      delete g.updatedAt;
+      delete g.by;
+      return g;
+    });
+    var answered = goalsPlan.sha;
+    if (!saveGoals(items)) return;
+    goalOpen = {};
+    goalEditing = null;
+    stepEditing = null;
+    goalsPlan.answered = answered;
+    storeGoalsPlan();
+    renderGoals();
+    renderGoalsPlanBanner();
+    showToast("Plan applied");
+  }
+
+  function ignoreGoalsPlan() {
+    goalsPlan.answered = goalsPlan.sha;
+    storeGoalsPlan();
+    renderGoals();
+    renderGoalsPlanBanner();
+  }
+
+  el.goalPlanApply.addEventListener("click", applyGoalsPlan);
+  el.goalPlanIgnore.addEventListener("click", ignoreGoalsPlan);
+  el.goalPlanBanner.addEventListener("click", function () {
+    openRoutine();
+  });
 
   // ---------- goals: tonight's plan ----------
 
@@ -8770,13 +8914,14 @@
   // whether any month of the archive has been written since we last looked.
   function remoteListing(config) {
     return listRemoteDir(config, "").then(function (entries) {
-      var found = { logSha: null, archiveSha: null, journalSha: null, progressSha: null };
+      var found = { logSha: null, archiveSha: null, journalSha: null, progressSha: null, planSha: null };
       entries.forEach(function (entry) {
         if (!entry) return;
         if (entry.name === SYNC_PATH) found.logSha = entry.sha || null;
         if (entry.name === ARCHIVE_DIR && entry.type === "dir") found.archiveSha = entry.sha || null;
         if (entry.name === DNOTES_ROOT && entry.type === "dir") found.journalSha = entry.sha || null;
         if (entry.name === GOALS_PROGRESS_PATH && entry.type === "file") found.progressSha = entry.sha || null;
+        if (entry.name === GOALS_PLAN_PATH && entry.type === "file") found.planSha = entry.sha || null;
       });
       return found;
     });
@@ -9611,6 +9756,8 @@
       var config = syncConfig;
       return syncDiaryNotes(config, lastListing).then(function () {}, function () {}).then(function () {
         return syncGoalsProgress(config, lastListing);
+      }).then(function () {
+        return syncGoalsPlan(config, lastListing);
       }).then(function () { return result; }, function () { return result; });
     }).then(function (result) {
       if (run !== syncRun) return false;
@@ -18467,6 +18614,7 @@
     renderRoutineNow();
     renderRoutineStrip();
     renderTonightPlan();
+    renderGoalsPlanBanner();
     recordGuesses(new Date());
     // Only while it is being looked at: it reads the whole log, and nobody is
     // served by rebuilding it behind a screen nobody is on.
