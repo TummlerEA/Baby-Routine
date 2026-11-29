@@ -17,7 +17,7 @@
      app.js against a fresh index.html. Bump version.json to the same number
      in the same commit — that is what tells an already-installed copy an
      update exists. test_update.js fails if the two disagree. -->
-<link rel="stylesheet" href="style.css?v=143">
+<link rel="stylesheet" href="style.css?v=144">
 </head>
 <body>
 
@@ -266,6 +266,16 @@
         </button>
         <div id="tonightPlanBody" hidden>
           <ol class="tp-list" id="tonightPlanList"></ol>
+          <div class="tp-shift" id="tonightShiftBar">
+            <span class="tp-shift-state" id="tonightShiftState"></span>
+            <div class="tp-shift-btns">
+              <button type="button" data-shift="-30" aria-label="30 minutes earlier">−30</button>
+              <button type="button" data-shift="-15" aria-label="15 minutes earlier">−15</button>
+              <button type="button" data-shift="15" aria-label="15 minutes later">+15</button>
+              <button type="button" data-shift="30" aria-label="30 minutes later">+30</button>
+              <button type="button" class="tp-shift-reset" id="tonightShiftReset" hidden>Reset</button>
+            </div>
+          </div>
           <button type="button" class="tp-goals" id="tonightPlanGoals">🎯 Goals ›</button>
         </div>
       </section>
@@ -1685,6 +1695,6 @@
   <button class="toast-action" id="toastAction" hidden>Undo</button>
 </div>
 
-<script src="app.js?v=143"></script>
+<script src="app.js?v=144"></script>
 </body>
 </html>

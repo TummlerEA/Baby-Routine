@@ -323,6 +323,10 @@
   var TONIGHT_OPEN_KEY = "baby-tracker-tonight-open";
   // Tonight's plan shows from this long before its first step.
   var TONIGHT_LEAD_MS = 60 * 60 * 1000;
+  // Tonight's timed steps moved earlier or later by a few minutes, for the
+  // plan day it was set on only. Synced, so both phones see the same times.
+  var TONIGHT_SHIFT_KEY = "baby-tracker-tonight-shift";
+  var MAX_TONIGHT_SHIFT = 180;
   var SUGGESTED_GOALS = ["Self-settling", "Longer night stretch", "Consistent bedtime", "Fewer night feeds"];
   // A gap this far past the planned wake window is worth colouring rather
   // than merely stating: past it a baby is not a little late for a nap, she
@@ -493,7 +497,7 @@
   // the browser actually loaded. Opened straight from disk there is no query,
   // which is what the fallback is for — a test keeps it level with the HTML.
   var APP_VERSION = (function () {
-    var fallback = "143";
+    var fallback = "144";
     var src = document.currentScript ? document.currentScript.src : "";
     var m = /[?&]v=([^&#]+)/.exec(src);
     return m ? decodeURIComponent(m[1]) : fallback;
@@ -2589,6 +2593,9 @@
     tonightPlanArrow: document.getElementById("tonightPlanArrow"),
     tonightPlanBody: document.getElementById("tonightPlanBody"),
     tonightPlanGoals: document.getElementById("tonightPlanGoals"),
+    tonightShiftBar: document.getElementById("tonightShiftBar"),
+    tonightShiftState: document.getElementById("tonightShiftState"),
+    tonightShiftReset: document.getElementById("tonightShiftReset"),
     routineProgress: document.getElementById("routineProgress"),
     routineSlots: document.getElementById("routineSlots"),
     routineAddSleep: document.getElementById("routineAddSleep"),
@@ -4610,7 +4617,89 @@
       });
     });
     out.sort(function (a, b) { return a.order - b.order; });
+    var shift = tonightShiftFor(now);
+    if (shift) {
+      out.forEach(function (r) {
+        r.planned = r.at;
+        r.at = new Date(+r.at + shift * MS_MIN);
+      });
+    }
     return out;
+  }
+
+  // ---------- goals: tonight's plan, moved ----------
+
+  // `{ day, mins, updatedAt, by }`: the plan day it is for, minutes earlier
+  // (negative) or later, and who moved it when. The latest move wins on
+  // either phone; nothing here is held by the goals' owner.
+  function sanitiseTonightShift(raw) {
+    var out = { day: "", mins: 0, updatedAt: "", by: "" };
+    if (!raw || typeof raw !== "object") return out;
+    var mins = Math.round(Number(raw.mins));
+    if (!isDayKey(raw.day) || !isFinite(mins)) return out;
+    out.day = raw.day;
+    out.mins = Math.max(-MAX_TONIGHT_SHIFT, Math.min(MAX_TONIGHT_SHIFT, mins));
+    out.updatedAt = typeof raw.updatedAt === "string" && !isNaN(Date.parse(raw.updatedAt))
+      ? new Date(raw.updatedAt).toISOString() : "";
+    out.by = cleanText(raw.by || "", 40);
+    return out;
+  }
+
+  function loadTonightShift() {
+    try {
+      return sanitiseTonightShift(JSON.parse(localStorage.getItem(TONIGHT_SHIFT_KEY) || "null"));
+    } catch (e) {
+      return sanitiseTonightShift(null);
+    }
+  }
+
+  var tonightShift = loadTonightShift();
+
+  function storeTonightShift(next) {
+    try {
+      localStorage.setItem(TONIGHT_SHIFT_KEY, JSON.stringify(next));
+    } catch (e) {
+      showError("Couldn't save that change");
+      return false;
+    }
+    tonightShift = next;
+    // Steps the move has put behind us are not news; never nudge for them.
+    planNudge.done = Math.max(planNudge.done, Date.now());
+    savePlanNudge();
+    return true;
+  }
+
+  // Minutes to move tonight's steps by, or 0 once that night is over.
+  function tonightShiftFor(now) {
+    return tonightShift.day && tonightShift.day === planDayKey(now) ? tonightShift.mins : 0;
+  }
+
+  function moveTonight(delta) {
+    var now = new Date();
+    var mins = delta === 0 ? 0 : tonightShiftFor(now) + delta;
+    mins = Math.max(-MAX_TONIGHT_SHIFT, Math.min(MAX_TONIGHT_SHIFT, mins));
+    if (!storeTonightShift({ day: planDayKey(now), mins: mins,
+      updatedAt: new Date().toISOString(), by: loadAuthor() || "" })) return;
+    scheduleSync();
+    renderTonightPlan();
+  }
+
+  function formatShift(mins) {
+    var sign = mins < 0 ? "−" : "+";
+    var abs = Math.abs(mins);
+    return sign + (abs >= 60 ? Math.floor(abs / 60) + "h" + (abs % 60 ? " " + (abs % 60) + "m" : "") : abs + "m");
+  }
+
+  // Newer than ours comes down; ours goes up while it is the newer one.
+  function mergeTonightShift(raw) {
+    var theirs = sanitiseTonightShift(raw);
+    if (!theirs.updatedAt || theirs.updatedAt <= tonightShift.updatedAt) return false;
+    return storeTonightShift(theirs);
+  }
+
+  function tonightShiftUnsent(raw) {
+    if (!tonightShift.updatedAt) return false;
+    return tonightShift.updatedAt > sanitiseTonightShift(raw).updatedAt;
   }
 
   // Per phone, and remembered: whether the card is opened out. Folded to one
@@ -4633,8 +4722,10 @@
     rows.forEach(function (r) { if (goals.indexOf(r.goal) === -1) goals.push(r.goal); });
     var next = rows.filter(function (r) { return r.at > now; })[0];
     var sub = "";
+    var shift = tonightShiftFor(now);
     if (!tonightOpen) {
-      sub = next ? "next " + next.step.at : "done for tonight";
+      sub = next ? "next " + formatClockTime(next.at) : "done for tonight";
+      if (shift) sub += " · " + formatShift(shift);
     } else if (goals.length === 1) {
       var g = goals[0];
       sub = g.title;
@@ -4659,10 +4750,27 @@
       var tag = goals.length > 1 ? '<span class="tp-tag">' + escapeHtml(r.goal.title) + '</span>' : "";
       var inLine = r === next && r.at - now <= 3 * 60 * MS_MIN
         ? '<span class="tp-in">in ' + escapeHtml(formatDuration(r.at - now)) + '</span>' : "";
-      return '<li class="' + cls + '"><span class="tp-time">' + r.step.at + '</span>' +
+      var was = r.planned ? '<span class="tp-was">' + r.step.at + '</span>' : "";
+      return '<li class="' + cls + '"><span class="tp-time">' + formatClockTime(r.at) + was + '</span>' +
         '<span class="tp-text">' + escapeHtml(r.step.text) + tag + '</span>' + inLine + '</li>';
     }).join("");
+    el.tonightShiftState.textContent = shift
+      ? "Moved " + formatShift(shift) + (tonightShift.by ? " by " + tonightShift.by : "")
+      : "Running late or early?";
+    el.tonightShiftReset.hidden = !shift;
+    Array.prototype.forEach.call(el.tonightShiftBar.querySelectorAll("[data-shift]"), function (b) {
+      var d = parseInt(b.getAttribute("data-shift"), 10);
+      b.disabled = d < 0 ? shift <= -MAX_TONIGHT_SHIFT : shift >= MAX_TONIGHT_SHIFT;
+    });
   }
+
+  el.tonightShiftBar.addEventListener("click", function (ev) {
+    var b = ev.target.closest("button");
+    if (!b || b.disabled) return;
+    if (b === el.tonightShiftReset) { moveTonight(0); return; }
+    var d = parseInt(b.getAttribute("data-shift"), 10);
+    if (isFinite(d)) moveTonight(d);
+  });
 
   el.tonightPlanToggle.addEventListener("click", function () {
     tonightOpen = !tonightOpen;
@@ -4734,7 +4842,7 @@
     if (+now - +last.at > REMIND_STALE_MS) return;
     try {
       navigator.serviceWorker.ready.then(function (reg) {
-        reg.showNotification("🎯 " + last.step.at + " — " + last.goal.title, {
+        reg.showNotification("🎯 " + formatClockTime(last.at) + " — " + last.goal.title, {
           body: last.step.text,
           tag: "plan-step",
           renotify: true,
@@ -9473,6 +9581,7 @@
       // Left out while there are none, so a phone with nothing to say never
       // puts an empty record up over one still on 138's way of keeping them.
       goals: goalsRecordEmpty(goalsState) ? undefined : goalsState,
+      tonightShift: tonightShift.updatedAt ? tonightShift : undefined,
       events: live,
       plans: plans,
       shopping: shopping,
@@ -9669,8 +9778,9 @@
       var pulledGoals = remoteDoc.goals
         ? mergeGoals(remoteDoc.goals, joining)
         : adoptOldGoals(remoteMeta && remoteMeta.routine && remoteMeta.routine.goals);
-      if (pulledGoals) {
-        if (!el.screenRoutine.hidden) renderGoals();
+      var pulledShift = mergeTonightShift(remoteDoc.tonightShift);
+      if (pulledGoals || pulledShift) {
+        if (pulledGoals && !el.screenRoutine.hidden) renderGoals();
         renderTonightPlan();
       }
       applyingRemote = true;
@@ -9751,7 +9861,7 @@
           remoteMissesOurPlans(remotePlans) || remoteMissesOurShopping(remoteShopping) ||
           remoteMissesOurRotaShifts(remoteRotaShifts) || remoteMissesOurMilk(remoteMilk) ||
           remoteMissesOurJournal(remoteJournal) ||
-          goalsUnsent(remoteDoc.goals) ||
+          goalsUnsent(remoteDoc.goals) || tonightShiftUnsent(remoteDoc.tonightShift) ||
           metaStamp() > ((remoteMeta && remoteMeta.updatedAt) || "");
         if (!mustPush) return { pulled: pulled + pulledVoice, pushed: 0 };
 
@@ -17314,8 +17424,8 @@
       ru: "После «Sleep» карточка спрашивает, как уснула — Self, Rocked, Breast, Bottle, Held (можно несколько), потом Dummy, White noise, Quiet time, Cried — и сколько заняло, на полоске из пяти делений. Всё по желанию; в истории это видно под сном, исправить можно в форме редактирования." },
     { id: "goals", title: { en: "Goals", ru: "Цели" }, go: { click: "routineOpen" },
       words: "*goal *goals target aim priority plan step tonight *цел приоритет задач план шаг",
-      en: "Goals sit in ⏰ Daily routine, behind ⋯: what you are working towards, first one first. Each is a card — what success looks like, from when, when to review it, and the steps of the plan; tap a step to change it or give it a time. Steps with a time show on the main screen as Tonight's plan, and \u201cNudge me at each step with a time\u201d makes this phone tell you at that minute. ↑ ↓ change the order, ⏸ pauses, ✓ marks done, ✎ edits. 📌 Goals are set from this phone makes them change only there; the other phone shows them locked, and Take over goals moves them.",
-      ru: "Цели — в ⏰ Daily routine, в меню ⋯: к чему вы стремитесь, первая — главная. Каждая цель — карточка: целевой результат, с какого дня, когда проверка, и шаги плана; нажмите на шаг, чтобы изменить его или задать время. Шаги со временем видны на главном экране в «Tonight's plan», а «Nudge me at each step with a time» присылает уведомление в эту минуту. ↑ ↓ меняют порядок, ⏸ — пауза, ✓ — готово, ✎ — правка. «📌 Goals are set from this phone» — менять их можно только с этого телефона, на другом они закрыты; «Take over goals» передаёт их другому телефону." },
+      en: "Goals sit in ⏰ Daily routine, behind ⋯: what you are working towards, first one first. Each is a card — what success looks like, from when, when to review it, and the steps of the plan; tap a step to change it or give it a time. Steps with a time show on the main screen as Tonight's plan, and \u201cNudge me at each step with a time\u201d makes this phone tell you at that minute. Running late or early tonight? −30 −15 +15 +30 under Tonight's plan move every step for tonight only, on both phones; Reset puts them back. ↑ ↓ change the order, ⏸ pauses, ✓ marks done, ✎ edits. 📌 Goals are set from this phone makes them change only there; the other phone shows them locked, and Take over goals moves them.",
+      ru: "Цели — в ⏰ Daily routine, в меню ⋯: к чему вы стремитесь, первая — главная. Каждая цель — карточка: целевой результат, с какого дня, когда проверка, и шаги плана; нажмите на шаг, чтобы изменить его или задать время. Шаги со временем видны на главном экране в «Tonight's plan», а «Nudge me at each step with a time» присылает уведомление в эту минуту. Сегодня всё идёт раньше или позже? Кнопки −30 −15 +15 +30 под «Tonight's plan» сдвигают все шаги только на этот вечер, на обоих телефонах; Reset возвращает как было. ↑ ↓ меняют порядок, ⏸ — пауза, ✓ — готово, ✎ — правка. «📌 Goals are set from this phone» — менять их можно только с этого телефона, на другом они закрыты; «Take over goals» передаёт их другому телефону." },
     { id: "help", title: { en: "The full guide", ru: "Полная инструкция" }, go: { click: "infoOpen" },
       words: "*help guide manual instructions explain помощь инструкц справк руководств объясни",
       en: "Info, behind ⋯ in the top bar, explains every part of the app, with a section for new parents.",
