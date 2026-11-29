@@ -17,7 +17,7 @@
      app.js against a fresh index.html. Bump version.json to the same number
      in the same commit — that is what tells an already-installed copy an
      update exists. test_update.js fails if the two disagree. -->
-<link rel="stylesheet" href="style.css?v=144">
+<link rel="stylesheet" href="style.css?v=145">
 </head>
 <body>
 
@@ -34,7 +34,7 @@
     <header class="topbar topbar-main">
       <div class="topbar-icons">
         <button class="icon-btn" id="helperTopOpen" aria-label="Helper — hold to speak">💬</button>
-        <button class="icon-btn" id="handoverOpen" aria-label="Handover">🤝</button>
+        <button class="icon-btn" id="goalsOpen" aria-label="Goals">🎯</button>
         <button class="icon-btn" id="rotaOpen" aria-label="Carer rota">🤗</button>
         <button class="icon-btn" id="planOpen" aria-label="What's coming up">📅</button>
         <button class="icon-btn" id="noiseOpen" aria-label="White noise">🔊</button>
@@ -64,6 +64,10 @@
               <span class="more-icon">🛒</span>
               <span class="more-label">Shopping list</span>
               <span class="more-count" id="shopMenuCount" hidden>0</span>
+            </button>
+            <button type="button" class="more-item" id="handoverOpen" aria-label="Handover">
+              <span class="more-icon">🤝</span>
+              <span class="more-label">Handover</span>
             </button>
             <button type="button" class="more-item" id="infoOpen">
               <span class="more-icon">ℹ️</span>
@@ -487,7 +491,13 @@
           </article>
 
           <article class="info-card">
-            <h3>Handover (🤝)</h3>
+            <h3>Goals (🎯)</h3>
+            <p>What you are working towards, first one first, on a screen of its own in the top bar. Each goal is a card: what success looks like, when it started, when to look at it again, and the steps of the plan. Steps with a time show on the main screen as <strong>Tonight's plan</strong>.</p>
+            <p>A new phone starts with none. <strong>✨ Start with the standard goals</strong> adds two to begin from — <em>Self-settling</em> and <em>Longer night stretch</em> — each with its steps filled in; change, pause or remove any of them. Goals already set are never touched.</p>
+          </article>
+
+          <article class="info-card">
+            <h3>Handover (🤝, behind ⋯)</h3>
             <p>For the moment somebody takes over — the other parent coming off a night, a grandparent, a nanny arriving at the door. It answers, in sentences, what they are about to ask: when the last feed was and how long it took, how many nappies and of what kind, how much sleep there has been, what is due next, and anything measured along the way.</p>
             <p>Above the words is the same stretch drawn as a strip: feeds on the top rail, nappies in the middle, sleep along the bottom, with time running left to right and ending at this minute. The darker bands are night. A timed feed is drawn as long as it took.</p>
             <p>Choose <strong>6</strong>, <strong>12</strong> or <strong>24 hours</strong>. It is always counted back from right now, never from midnight: at nine in the morning "today" is three hours old, which tells whoever has just arrived nothing about the night that has just gone.</p>
@@ -901,38 +911,6 @@
       </section>
 
       <section>
-        <h2 class="section-title"><span class="section-icon">🎯</span> Goals</h2>
-        <div class="goal-plan-offer" id="goalPlanOffer" hidden>
-          <div class="gpo-head"><span class="tp-title">📬 New plan from the diary</span><span class="tp-goal" id="goalPlanWhen"></span></div>
-          <ol class="goal-plan-list" id="goalPlanList"></ol>
-          <p class="goal-progress-note" id="goalPlanNote" hidden></p>
-          <p class="goal-plan-hint">Apply replaces the goals below with these, signed by this phone. Ignore keeps yours; a newer plan will be offered again.</p>
-          <div class="goal-acts">
-            <button type="button" class="goal-btn goal-wide" id="goalPlanIgnore">Ignore</button>
-            <button type="button" class="goal-btn goal-wide goal-save" id="goalPlanApply">Apply</button>
-          </div>
-        </div>
-        <ol class="goal-list" id="goalList"></ol>
-        <p class="data-hint" id="goalEmpty">What you are working towards — say, getting her to settle on her own. Add one or a few; the first is the one that matters most.</p>
-        <div class="goal-add" id="goalAddRow">
-          <input id="goalText" class="manual-input" type="text" maxlength="80" placeholder="e.g. Self-settling" autocomplete="off" aria-label="A new goal">
-          <button type="button" class="goal-add-btn" id="goalAdd">➕ Add</button>
-        </div>
-        <div class="nextup-chips goal-suggest" id="goalSuggest"></div>
-        <p class="goal-owner" id="goalOwner">—</p>
-        <button type="button" class="data-btn" id="goalClaim">📌 Goals are set from this phone</button>
-        <div class="settings-panel goal-nudge">
-          <label class="settings-check">
-            <input type="checkbox" id="planNudgeOn">
-            <span class="settings-label">Nudge me at each step with a time</span>
-          </label>
-          <p class="rm-state" id="planNudgeState" hidden>—</p>
-        </div>
-        <p class="data-hint">Each goal is a card: what success looks like, when it started and when you will look at it again, and the steps of the plan. Steps with a time — <em>22:45 dream feed</em> — show on the main screen as <strong>Tonight's plan</strong> from an hour before the first of them, folded to one line until you tap it, and can nudge this phone at that minute; the nudge is off unless you turn it on, and stays on this phone. ↑ ↓ change which goal comes first; ⏸ pauses one and ✓ marks it done. If the synced repository holds a weekly <strong>goals-progress.json</strong>, its numbers show under the plan; a <strong>goals-plan.json</strong> there is offered on the phone that sets the goals, to apply or ignore.</p>
-        <p class="data-hint">They go to the other phone and into the backup, and the summary for an AI lists them in this order, with the plan. Set from one phone — the one with your name under ⚙️ Settings → <strong>This phone</strong> — they cannot be changed or overwritten from the other; changing the routine there never touches them.</p>
-      </section>
-
-      <section>
         <h2 class="section-title"><span class="section-icon">📋</span> Today so far</h2>
         <div class="routine-progress" id="routineProgress"></div>
       </section>
@@ -953,6 +931,54 @@
         <div class="data-panel">
           <p class="data-hint">Which sleeps count as naps and which as night is taken from where you put the night under ⚙️ Settings, so the two never disagree. The routine is a setting, not a log: it rides sync and the JSON backup with the rest of them, and changes nothing about what has already been recorded.</p>
         </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ============ goals screen ============ -->
+  <div class="screen" id="screenGoals" hidden>
+
+    <header class="topbar topbar-settings">
+      <button class="icon-btn" id="goalsBack" aria-label="Back">←</button>
+      <span class="topbar-heading">Goals</span>
+    </header>
+
+    <main class="content">
+
+      <section>
+        <div class="goal-plan-offer" id="goalPlanOffer" hidden>
+          <div class="gpo-head"><span class="tp-title">📬 New plan from the diary</span><span class="tp-goal" id="goalPlanWhen"></span></div>
+          <ol class="goal-plan-list" id="goalPlanList"></ol>
+          <p class="goal-progress-note" id="goalPlanNote" hidden></p>
+          <p class="goal-plan-hint">Apply replaces the goals below with these, signed by this phone. Ignore keeps yours; a newer plan will be offered again.</p>
+          <div class="goal-acts">
+            <button type="button" class="goal-btn goal-wide" id="goalPlanIgnore">Ignore</button>
+            <button type="button" class="goal-btn goal-wide goal-save" id="goalPlanApply">Apply</button>
+          </div>
+        </div>
+        <ol class="goal-list" id="goalList"></ol>
+        <p class="data-hint" id="goalEmpty">What you are working towards — say, getting her to settle on her own. Add one or a few; the first is the one that matters most.</p>
+        <div class="goal-starter" id="goalStarter" hidden>
+          <button type="button" class="data-btn goal-starter-btn" id="goalStarterAdd">✨ Start with the standard goals</button>
+          <p class="data-hint" id="goalStarterHint">Self-settling and Longer night stretch, each with a plan of steps to follow — the times are a starting point, to change to suit your evening.</p>
+        </div>
+        <div class="goal-add" id="goalAddRow">
+          <input id="goalText" class="manual-input" type="text" maxlength="80" placeholder="e.g. Self-settling" autocomplete="off" aria-label="A new goal">
+          <button type="button" class="goal-add-btn" id="goalAdd">➕ Add</button>
+        </div>
+        <div class="nextup-chips goal-suggest" id="goalSuggest"></div>
+        <p class="goal-owner" id="goalOwner">—</p>
+        <button type="button" class="data-btn" id="goalClaim">📌 Goals are set from this phone</button>
+        <div class="settings-panel goal-nudge">
+          <label class="settings-check">
+            <input type="checkbox" id="planNudgeOn">
+            <span class="settings-label">Nudge me at each step with a time</span>
+          </label>
+          <p class="rm-state" id="planNudgeState" hidden>—</p>
+        </div>
+        <p class="data-hint">Each goal is a card: what success looks like, when it started and when you will look at it again, and the steps of the plan. Steps with a time — <em>22:45 dream feed</em> — show on the main screen as <strong>Tonight's plan</strong> from an hour before the first of them, folded to one line until you tap it, and can nudge this phone at that minute; the nudge is off unless you turn it on, and stays on this phone. ↑ ↓ change which goal comes first; ⏸ pauses one and ✓ marks it done. If the synced repository holds a weekly <strong>goals-progress.json</strong>, its numbers show under the plan; a <strong>goals-plan.json</strong> there is offered on the phone that sets the goals, to apply or ignore.</p>
+        <p class="data-hint">They go to the other phone and into the backup, and the summary for an AI lists them in this order, with the plan. Set from one phone — the one with your name under ⚙️ Settings → <strong>This phone</strong> — they cannot be changed or overwritten from the other; changing the routine there never touches them.</p>
       </section>
 
     </main>
@@ -1695,6 +1721,6 @@
   <button class="toast-action" id="toastAction" hidden>Undo</button>
 </div>
 
-<script src="app.js?v=144"></script>
+<script src="app.js?v=145"></script>
 </body>
 </html>

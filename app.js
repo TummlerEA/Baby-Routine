@@ -328,6 +328,34 @@
   var TONIGHT_SHIFT_KEY = "baby-tracker-tonight-shift";
   var MAX_TONIGHT_SHIFT = 180;
   var SUGGESTED_GOALS = ["Self-settling", "Longer night stretch", "Consistent bedtime", "Fewer night feeds"];
+  // The two a new phone is offered to start from, first one first, each with
+  // what success looks like and a plan already written. Only ever added when
+  // somebody asks, and only to an empty list: goals already set are theirs.
+  var STANDARD_GOALS = [
+    { title: "Self-settling",
+      target: "Into the cot drowsy but awake and falls asleep on her own; settled within 15 min, no 40-minute battles",
+      plan: [
+        { text: "Watch for tired signs (rubbing eyes, yawning) and don't let her get overtired" },
+        { text: "20 minutes in a quiet, dimmed room before sleep" },
+        { text: "Into the cot drowsy but awake; a dummy is fine" },
+        { text: "Log how she went down (on her own = Self) and how long it took" }
+      ] },
+    { title: "Longer night stretch",
+      target: "The longest stretch at night reliably 4 h or more",
+      reviewDays: 21,
+      plan: [
+        { text: "Last daytime nap ends", at: "19:30" },
+        { text: "A long breastfeed to start the bedtime routine, then swaddle and quiet", at: "19:50" },
+        { text: "Top-up bottle, 60–90 ml", at: "20:20" },
+        { text: "Down for the night, into the cot drowsy", at: "20:40" },
+        { text: "Dream feed, 120–150 ml (22:30–23:00)", at: "23:00" },
+        { text: "Woke under 3 h since a feed: 3–5 min of dummy, shushing, a hand on her chest; feed if crying builds for 10 min", at: "02:00" },
+        { text: "Every 2–3 nights, stretch the shortest gap by 15 min (3 h → 3 h 15 → 3 h 30)" },
+        { text: "At night keep it dark and quiet; change the nappy only if dirty; straight back to the cot after a feed" },
+        { text: "By day, feed every 2.5–3 h; no daytime nap longer than 2 h" },
+        { text: "Parents sleep in shifts: 21:00–02:00 and 02:00–07:00" }
+      ] }
+  ];
   // A gap this far past the planned wake window is worth colouring rather
   // than merely stating: past it a baby is not a little late for a nap, she
   // is overtired, which is the thing this whole screen exists to prevent.
@@ -497,7 +525,7 @@
   // the browser actually loaded. Opened straight from disk there is no query,
   // which is what the fallback is for — a test keeps it level with the HTML.
   var APP_VERSION = (function () {
-    var fallback = "144";
+    var fallback = "145";
     var src = document.currentScript ? document.currentScript.src : "";
     var m = /[?&]v=([^&#]+)/.exec(src);
     return m ? decodeURIComponent(m[1]) : fallback;
@@ -2577,6 +2605,11 @@
     goalText: document.getElementById("goalText"),
     goalAdd: document.getElementById("goalAdd"),
     goalSuggest: document.getElementById("goalSuggest"),
+    goalStarter: document.getElementById("goalStarter"),
+    goalStarterAdd: document.getElementById("goalStarterAdd"),
+    screenGoals: document.getElementById("screenGoals"),
+    goalsOpenBtn: document.getElementById("goalsOpen"),
+    goalsBack: document.getElementById("goalsBack"),
     planNudgeOn: document.getElementById("planNudgeOn"),
     planNudgeState: document.getElementById("planNudgeState"),
     tonightPlan: document.getElementById("tonightPlan"),
@@ -3849,7 +3882,6 @@
   function renderRoutineScreen() {
     disarmRoutineReset();
     el.routineEnabled.checked = routine.on;
-    renderGoals();
     renderRoutineProgress();
     renderRoutineSlots();
     renderRoutineWindow();
@@ -4070,6 +4102,7 @@
         escapeHtml(g) + '</button>';
     }).join("");
     el.goalSuggest.hidden = !offer.length;
+    el.goalStarter.hidden = !(mine && !goals.length);
     renderPlanNudge();
     renderGoalsPlanOffer();
 
@@ -4149,8 +4182,28 @@
       return false;
     }
     if (goals.length >= MAX_GOALS) return false;
-    return saveGoals(goals.concat([{ title: clean, status: "active", start: dayKeyOf(new Date()), plan: [] }]));
+    return saveGoals(goals.concat([standardGoal(clean)]));
   }
+
+  // A new card, filled in from the standard one of that name if there is one.
+  function standardGoal(title) {
+    var today = new Date();
+    var goal = { title: title, status: "active", start: dayKeyOf(today), plan: [] };
+    STANDARD_GOALS.forEach(function (t) {
+      if (t.title.toLowerCase() !== title.toLowerCase()) return;
+      goal.target = t.target;
+      if (t.reviewDays) goal.review = dayKeyOf(new Date(+today + t.reviewDays * MS_DAY));
+      goal.plan = t.plan.map(function (step) { return step.at ? { text: step.text, at: step.at } : { text: step.text }; });
+    });
+    return goal;
+  }
+
+  function addStandardGoals() {
+    if (routineGoals().length) return false;
+    return saveGoals(STANDARD_GOALS.map(function (t) { return standardGoal(t.title); }));
+  }
+
+  el.goalStarterAdd.addEventListener("click", addStandardGoals);
 
   el.goalAdd.addEventListener("click", function () {
     if (addGoal(el.goalText.value)) el.goalText.value = "";
@@ -4453,7 +4506,7 @@
     if (!sha) {
       if (goalsProgress) {
         storeGoalsProgress(null);
-        if (!el.screenRoutine.hidden) renderGoals();
+        if (!el.screenGoals.hidden) renderGoals();
       }
       return Promise.resolve();
     }
@@ -4463,7 +4516,7 @@
       var parsed = null;
       try { parsed = JSON.parse(got.text); } catch (e) { return; }
       storeGoalsProgress({ sha: got.sha || sha, data: sanitiseProgress(parsed) });
-      if (!el.screenRoutine.hidden) renderGoals();
+      if (!el.screenGoals.hidden) renderGoals();
     });
   }
 
@@ -4512,7 +4565,7 @@
     if (!listing) return Promise.resolve();
     var sha = listing.planSha || null;
     var redraw = function () {
-      if (!el.screenRoutine.hidden) renderGoals();
+      if (!el.screenGoals.hidden) renderGoals();
       renderGoalsPlanBanner();
     };
     if (!sha) {
@@ -4594,9 +4647,14 @@
 
   el.goalPlanApply.addEventListener("click", applyGoalsPlan);
   el.goalPlanIgnore.addEventListener("click", ignoreGoalsPlan);
-  el.goalPlanBanner.addEventListener("click", function () {
-    openRoutine();
-  });
+  function openGoals() {
+    showScreen("goals");
+    renderGoals();
+  }
+
+  el.goalsOpenBtn.addEventListener("click", openGoals);
+  el.goalsBack.addEventListener("click", function () { showScreen("main"); });
+  el.goalPlanBanner.addEventListener("click", openGoals);
 
   // ---------- goals: tonight's plan ----------
 
@@ -4777,9 +4835,7 @@
     try { localStorage.setItem(TONIGHT_OPEN_KEY, tonightOpen ? "1" : "0"); } catch (e) { /* only a convenience */ }
     renderTonightPlan();
   });
-  el.tonightPlanGoals.addEventListener("click", function () {
-    openRoutine();
-  });
+  el.tonightPlanGoals.addEventListener("click", openGoals);
 
   // ---------- goals: a nudge at each timed step ----------
 
@@ -8329,7 +8385,7 @@
     var restoredGoals = parsed.goals ? mergeGoals(parsed.goals, false)
       : adoptOldGoals(parsed.routine && parsed.routine.goals);
     if (restoredGoals) {
-      if (!el.screenRoutine.hidden) renderGoals();
+      if (!el.screenGoals.hidden) renderGoals();
       renderTonightPlan();
     }
     if (Array.isArray(parsed.plans) && mergePlans(parsed.plans)) {
@@ -8598,6 +8654,7 @@
     el.screenNoise.hidden = name !== "noise";
     el.screenRota.hidden = name !== "rota";
     el.screenRoutine.hidden = name !== "routine";
+    el.screenGoals.hidden = name !== "goals";
     el.screenStats.hidden = name !== "stats";
     el.screenHelper.hidden = name !== "helper";
     if (name !== "helper") helperVoiceStop();
@@ -9780,7 +9837,7 @@
         : adoptOldGoals(remoteMeta && remoteMeta.routine && remoteMeta.routine.goals);
       var pulledShift = mergeTonightShift(remoteDoc.tonightShift);
       if (pulledGoals || pulledShift) {
-        if (pulledGoals && !el.screenRoutine.hidden) renderGoals();
+        if (pulledGoals && !el.screenGoals.hidden) renderGoals();
         renderTonightPlan();
       }
       applyingRemote = true;
@@ -17348,8 +17405,8 @@
       ru: "📊 вверху: кормления, подгузники, сон и бодрствование по дням за 7, 14 или 30 дней, ночи, промежутки «кормление → пробуждение», карта сна за все дни и графики всех измерений." },
     { id: "handover", title: { en: "Handing over to someone", ru: "Передать малыша другому" }, go: { click: "handoverOpen" },
       words: "*handover hand over nanny grandma grandparent carer babysitter *передать передача няня бабушк дедушк",
-      en: "🤝 in the top bar says, in sentences, what whoever takes over will ask: the last feed, the nappies, the sleep, what's due next. It reads in English or Russian.",
-      ru: "🤝 вверху словами рассказывает то, что спросит тот, кто принимает малыша: последнее кормление, подгузники, сон, что дальше. Можно читать по-английски или по-русски." },
+      en: "🤝 Handover, behind ⋯, says, in sentences, what whoever takes over will ask: the last feed, the nappies, the sleep, what's due next. It reads in English or Russian.",
+      ru: "🤝 Handover в меню ⋯ словами рассказывает то, что спросит тот, кто принимает малыша: последнее кормление, подгузники, сон, что дальше. Можно читать по-английски или по-русски." },
     { id: "rota", title: { en: "Carer rota", ru: "График няни" }, go: { click: "rotaOpen" },
       words: "*rota *shifts hours working week carer nanny *график *смены часы работает неделя няни няня",
       en: "🤗 in the top bar is a week of shifts. Tap a day to step it: off, working, then clear. A working day gets a from and an until time, in half-hour steps, and its hours are worked out.",
@@ -17422,10 +17479,10 @@
       words: "*settle *settling *rocking hard dummy cried crying self *укачив *укладыв долго засыпал пустышк плакал сама самостоятельн",
       en: "After Sleep, the card asks how she went down — any of Self, Rocked, Breast, Bottle and Held, then any of Dummy, White noise, Quiet time and Cried — and how long it took, on a strip of five segments. All optional; the history shows it under the sleep, and the edit form changes it later.",
       ru: "После «Sleep» карточка спрашивает, как уснула — Self, Rocked, Breast, Bottle, Held (можно несколько), потом Dummy, White noise, Quiet time, Cried — и сколько заняло, на полоске из пяти делений. Всё по желанию; в истории это видно под сном, исправить можно в форме редактирования." },
-    { id: "goals", title: { en: "Goals", ru: "Цели" }, go: { click: "routineOpen" },
+    { id: "goals", title: { en: "Goals", ru: "Цели" }, go: { click: "goalsOpen" },
       words: "*goal *goals target aim priority plan step tonight *цел приоритет задач план шаг",
-      en: "Goals sit in ⏰ Daily routine, behind ⋯: what you are working towards, first one first. Each is a card — what success looks like, from when, when to review it, and the steps of the plan; tap a step to change it or give it a time. Steps with a time show on the main screen as Tonight's plan, and \u201cNudge me at each step with a time\u201d makes this phone tell you at that minute. Running late or early tonight? −30 −15 +15 +30 under Tonight's plan move every step for tonight only, on both phones; Reset puts them back. ↑ ↓ change the order, ⏸ pauses, ✓ marks done, ✎ edits. 📌 Goals are set from this phone makes them change only there; the other phone shows them locked, and Take over goals moves them.",
-      ru: "Цели — в ⏰ Daily routine, в меню ⋯: к чему вы стремитесь, первая — главная. Каждая цель — карточка: целевой результат, с какого дня, когда проверка, и шаги плана; нажмите на шаг, чтобы изменить его или задать время. Шаги со временем видны на главном экране в «Tonight's plan», а «Nudge me at each step with a time» присылает уведомление в эту минуту. Сегодня всё идёт раньше или позже? Кнопки −30 −15 +15 +30 под «Tonight's plan» сдвигают все шаги только на этот вечер, на обоих телефонах; Reset возвращает как было. ↑ ↓ меняют порядок, ⏸ — пауза, ✓ — готово, ✎ — правка. «📌 Goals are set from this phone» — менять их можно только с этого телефона, на другом они закрыты; «Take over goals» передаёт их другому телефону." },
+      en: "🎯 in the top bar: what you are working towards, first one first. A new phone can start with the standard goals — Self-settling and Longer night stretch, with their steps. Each is a card — what success looks like, from when, when to review it, and the steps of the plan; tap a step to change it or give it a time. Steps with a time show on the main screen as Tonight's plan, and \u201cNudge me at each step with a time\u201d makes this phone tell you at that minute. Running late or early tonight? −30 −15 +15 +30 under Tonight's plan move every step for tonight only, on both phones; Reset puts them back. ↑ ↓ change the order, ⏸ pauses, ✓ marks done, ✎ edits. 📌 Goals are set from this phone makes them change only there; the other phone shows them locked, and Take over goals moves them.",
+      ru: "🎯 вверху: к чему вы стремитесь, первая — главная. На новом телефоне можно начать со стандартных целей — Self-settling и Longer night stretch, с шагами. Каждая цель — карточка: целевой результат, с какого дня, когда проверка, и шаги плана; нажмите на шаг, чтобы изменить его или задать время. Шаги со временем видны на главном экране в «Tonight's plan», а «Nudge me at each step with a time» присылает уведомление в эту минуту. Сегодня всё идёт раньше или позже? Кнопки −30 −15 +15 +30 под «Tonight's plan» сдвигают все шаги только на этот вечер, на обоих телефонах; Reset возвращает как было. ↑ ↓ меняют порядок, ⏸ — пауза, ✓ — готово, ✎ — правка. «📌 Goals are set from this phone» — менять их можно только с этого телефона, на другом они закрыты; «Take over goals» передаёт их другому телефону." },
     { id: "help", title: { en: "The full guide", ru: "Полная инструкция" }, go: { click: "infoOpen" },
       words: "*help guide manual instructions explain помощь инструкц справк руководств объясни",
       en: "Info, behind ⋯ in the top bar, explains every part of the app, with a section for new parents.",

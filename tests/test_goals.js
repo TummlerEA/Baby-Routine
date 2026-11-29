@@ -92,7 +92,7 @@ const goals = p => p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracke
 const titles = list => (list || []).map(g => typeof g === 'string' ? g : g.title);
 const items = async p => titles(((await goals(p)) || {}).items);
 async function openRoutine(p) {
-  await p.evaluate(() => document.getElementById('routineOpen').click());
+  await p.evaluate(() => document.getElementById('goalsOpen').click());
   await p.waitForTimeout(250);
 }
 const shown = p => p.evaluate(() => ({
@@ -175,7 +175,7 @@ const shown = p => p.evaluate(() => ({
   ok('the owner\'s phone puts its own back up', titles(remote().goals.items).join() === his, remote().goals);
 
   // ---------- taking over ----------
-  await w.evaluate(() => { document.getElementById('routineBack').click(); });
+  await w.evaluate(() => { document.getElementById('goalsBack').click(); });
   await openRoutine(w);
   await w.click('#goalClaim'); await w.waitForTimeout(150);
   s = await shown(w);
@@ -185,7 +185,7 @@ const shown = p => p.evaluate(() => ({
   ok('and then her phone sets them', g.owner === 'Аня' && g.by === 'Аня' && titles(g.items).join() === his, g);
   await sync(w);
   await sync(a);
-  await a.evaluate(() => document.getElementById('routineBack').click());
+  await a.evaluate(() => document.getElementById('goalsBack').click());
   await openRoutine(a);
   s = await shown(a);
   ok('his phone hears it and is locked in turn', /Set by Аня/.test(s.owner) && s.buttons === 0, s);
@@ -213,6 +213,42 @@ const shown = p => p.evaluate(() => ({
   const fresh = await phone(b, 'Аня');
   ok('a blank phone takes them from a log written by 138', (await items(fresh)).join() === 'Self-settling,Fewer night feeds', await goals(fresh));
   await fresh.context().close();
+
+  // ---------- out of the box: the standard goals ----------
+  const nctx = await b.newContext({ viewport: { width: 390, height: 900 }, timezoneId: TZ });
+  const nb = await nctx.newPage();
+  nb.on('pageerror', e => errs.push('new: ' + e.message));
+  await nb.goto(APP);
+  await nb.evaluate(() => { localStorage.clear(); localStorage.setItem('baby-tracker-author', 'Sam'); });
+  await nb.goto(APP); await nb.waitForTimeout(300);
+  ok('🎯 Goals is in the top bar', await nb.isVisible('#goalsOpen'));
+  await nb.click('#goalsOpen'); await nb.waitForTimeout(250);
+  ok('a new phone is offered the standard goals', await nb.isVisible('#screenGoals') && await nb.isVisible('#goalStarterAdd'));
+  await nb.click('#goalStarterAdd'); await nb.waitForTimeout(250);
+  const std = (await goals(nb)).items;
+  ok('it adds Self-settling then Longer night stretch', titles(std).join() === 'Self-settling,Longer night stretch', std);
+  ok('each with what success looks like and its steps', std[0].target && std[0].plan.length === 4 &&
+    std[1].target && std[1].plan.length === 10, std);
+  ok('the night one has its timed steps, starting today, reviewed in three weeks',
+    std[1].plan.filter(x => x.at).map(x => x.at).join() === '19:30,19:50,20:20,20:40,23:00,02:00' &&
+    std[1].start && std[1].review && (Date.parse(std[1].review) - Date.parse(std[1].start)) / 864e5 === 21, std[1]);
+  ok('all in English', !/[а-яё]/i.test(JSON.stringify(std)), std);
+  ok('and the offer goes once there are goals', !(await nb.isVisible('#goalStarterAdd')));
+  await nb.click('.goal-btn[data-act="del"][data-index="1"]'); await nb.waitForTimeout(150);
+  await nb.click('#goalSuggest .goal-chip[data-goal="Longer night stretch"]'); await nb.waitForTimeout(150);
+  const again = (await goals(nb)).items;
+  ok('a suggestion chip of a standard goal brings its steps too', again[1].title === 'Longer night stretch' && again[1].plan.length === 10, again);
+  await nb.click('#goalSuggest .goal-chip[data-goal="Fewer night feeds"]'); await nb.waitForTimeout(150);
+  ok('any other suggestion starts empty', (await goals(nb)).items[2].plan.length === 0);
+  await nb.click('#goalsBack'); await nb.waitForTimeout(200);
+  await nb.click('#moreOpen'); await nb.waitForTimeout(250);
+  await nb.click('#handoverOpen'); await nb.waitForTimeout(300);
+  ok('handover opens from behind the dots', await nb.isVisible('#screenHandover'));
+  await nctx.close();
+  ok('a locked phone is not offered the standard goals', !(await w.evaluate(() => {
+    document.getElementById('goalsOpen').click();
+    return !document.getElementById('goalStarter').hidden;
+  })));
 
   await a.context().close();
   await w.context().close();

@@ -184,9 +184,9 @@ const TZ = process.env.TZ || 'UTC';
   ok('a tombstone carries neither', gone.deleted === true && !('how' in gone) && !('marks' in gone), gone);
 
   // ---------- goals ----------
-  await page.evaluate(() => document.getElementById('routineOpen').click());
+  await page.evaluate(() => document.getElementById('goalsOpen').click());
   await page.waitForTimeout(300);
-  ok('the routine opens with no goals and an invitation', await page.isVisible('#goalEmpty') &&
+  ok('the goals screen opens with no goals and an invitation', await page.isVisible('#goalEmpty') &&
     (await page.$$('#goalSuggest .goal-chip')).length === 4);
   await page.click('#goalSuggest .goal-chip[data-goal="Self-settling"]'); await page.waitForTimeout(150);
   await page.fill('#goalText', '  Bedtime   by 19:30 ');
@@ -204,22 +204,24 @@ const TZ = process.env.TZ || 'UTC';
     document.querySelector('.goal-item.goal-first .goal-text').textContent) === 'Bedtime by 19:30');
 
   // Changing the day leaves them alone.
+  await page.evaluate(() => document.getElementById('routineOpen').click()); await page.waitForTimeout(250);
   await page.click('#routineEnabled'); await page.waitForTimeout(150);
   await page.click('#routineAddFeed'); await page.waitForTimeout(150);
   g = await goals();
   ok('switching the routine on and adding a step keeps the goals', g.length === 2, g);
 
+  await page.evaluate(() => document.getElementById('goalsOpen').click()); await page.waitForTimeout(250);
   await page.click('.goal-btn[data-act="del"][data-index="0"]'); await page.waitForTimeout(150);
   g = await goals();
   ok('✕ removes one', JSON.stringify(g) === '["Self-settling"]', g);
   await page.goto(APP); await page.waitForTimeout(400);
-  await page.evaluate(() => document.getElementById('routineOpen').click());
+  await page.evaluate(() => document.getElementById('goalsOpen').click());
   await page.waitForTimeout(300);
   ok('they survive a reload', await page.evaluate(() =>
     Array.from(document.querySelectorAll('.goal-text')).map(x => x.textContent).join()) === 'Self-settling');
 
   // ---------- the AI summary ----------
-  await page.evaluate(() => document.getElementById('routineBack').click());
+  await page.evaluate(() => document.getElementById('goalsBack').click());
   await page.click('#aiOpen'); await page.waitForTimeout(400);
   const prompt = await page.evaluate(() => document.getElementById('aiPreview').value);
   ok('the AI summary lists the goals', prompt.indexOf('Our goals, most important first: 1. Self-settling') !== -1, prompt);

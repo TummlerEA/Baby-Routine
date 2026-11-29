@@ -39,7 +39,7 @@ const APP = h.APP;
   // Every screen reachable from the top bar, opened and closed again.
   const screens = [
     ['#statsOpen', '#statsBack', '#screenStats', 'statistics'],
-    ['#handoverOpen', '#handoverBack', '#screenHandover', 'handover'],
+    ['#goalsOpen', '#goalsBack', '#screenGoals', 'goals'],
     ['#planOpen', '#planBack', '#screenPlan', 'the diary'],
     ['#rotaOpen', '#rotaBack', '#screenRota', 'the carer rota'],
     ['#noiseOpen', '#noiseBack', '#screenNoise', 'white noise'],
@@ -63,6 +63,7 @@ const APP = h.APP;
     ['#milkOpen', '#milkBack', '#screenMilk', 'the milk stash'],
     ['#leapOpen', '#leapBack', '#screenLeaps', 'leaps'],
     ['#shopOpen', '#shopBack', '#screenShop', 'the shopping list'],
+    ['#handoverOpen', '#handoverBack', '#screenHandover', 'handover'],
     ['#infoOpen', '#infoBack', '#screenInfo', 'info']
   ];
   for (const [open, back, screen, name] of behindDots) {
@@ -84,10 +85,11 @@ const APP = h.APP;
     menu: [...document.querySelectorAll('#moreMenu .more-item')].map(b => b.id),
     labels: [...document.querySelectorAll('#moreMenu .more-label')].map(l => l.textContent)
   }));
-  ok('the top bar runs helper, handover, rota, diary, noise, stats, settings',
-    order.top.join() === 'helperTopOpen,handoverOpen,rotaOpen,planOpen,noiseOpen,statsOpen,settingsOpen', order.top);
+  ok('the top bar runs helper, goals, rota, diary, noise, stats, settings',
+    order.top.join() === 'helperTopOpen,goalsOpen,rotaOpen,planOpen,noiseOpen,statsOpen,settingsOpen', order.top);
   ok('the routine leads the dots menu', order.menu[0] === 'routineOpen', order.menu);
   ok('the guide is called Info', order.labels.indexOf('Info') >= 0 && order.labels.indexOf('Help') < 0, order.labels);
+  ok('handover is behind the dots', order.menu.indexOf('handoverOpen') >= 0, order.menu);
   ok('the helper is not in the menu twice', order.menu.indexOf('helperMenuOpen') < 0, order.menu);
   const narrow = await b.newPage({ viewport: { width: 360, height: 700 } });
   await narrow.goto(h.APP);
