@@ -194,6 +194,39 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
   ok('and stays open on this phone', await page.evaluate(() => !document.getElementById('tonightPlanBody').hidden &&
     localStorage.getItem('baby-tracker-tonight-open') === '1'));
 
+  // ---------- running early: tonight moved ----------
+  const shiftLine = () => page.evaluate(() => ({
+    state: document.getElementById('tonightShiftState').textContent,
+    reset: !document.getElementById('tonightShiftReset').hidden }));
+  let sl = await shiftLine();
+  ok('the card offers to move tonight', sl.state === 'Running late or early?' && !sl.reset, sl);
+  await page.click('#tonightShiftBar [data-shift="-15"]'); await page.waitForTimeout(150);
+  tp = await tonight();
+  sl = await shiftLine();
+  ok('−15 moves every step fifteen minutes earlier, so 20:15 is now behind us', tp.rows.map(r => r.at.slice(0, 5)).join() === '19:35,20:00,22:30,01:45' &&
+    tp.rows[1].cls === 'tp-past' && tp.rows[2].cls === 'tp-next', tp.rows);
+  ok('showing the planned time beside it', await page.evaluate(() =>
+    document.querySelector('#tonightPlanList li .tp-was').textContent === '19:50'));
+  ok('and saying so, by whom', sl.state === 'Moved −15m by Evgeny' && sl.reset, sl);
+  await page.click('#tonightShiftBar [data-shift="-30"]'); await page.waitForTimeout(150);
+  ok('moves add up', (await tonight()).rows[1].at.slice(0, 5) === '19:30' &&
+    JSON.parse(await page.evaluate(() => localStorage.getItem('baby-tracker-tonight-shift'))).mins === -45);
+  await page.click('#tonightPlanToggle'); await page.waitForTimeout(150);
+  tp = await tonight();
+  ok('folded, the line says the next step and the move', tp.sub === 'next 22:00 · −45m', tp.sub);
+  await page.click('#tonightPlanToggle'); await page.waitForTimeout(150);
+  await page.click('#tonightShiftReset'); await page.waitForTimeout(150);
+  tp = await tonight();
+  ok('Reset puts the plan back', tp.rows.map(r => r.at).join() === '19:50,20:15,22:45,02:00' &&
+    !(await shiftLine()).reset, tp.rows);
+  await page.evaluate(() => localStorage.setItem('baby-tracker-tonight-shift', JSON.stringify(
+    { day: '2026-11-27', mins: 30, updatedAt: '2026-11-27T19:00:00.000Z', by: 'Evgeny' })));
+  await page.reload(); await page.waitForTimeout(300);
+  ok('a move lasts for its own night only', await page.evaluate(() => {
+    const at = Array.from(document.querySelectorAll('#tonightPlanList li .tp-time')).map(x => x.textContent);
+    return !document.querySelector('#tonightPlanList .tp-was') && at.join() === '19:50,20:15,22:45,02:00';
+  }));
+
   // ---------- the nudge ----------
   await openRoutine();
   await page.click('#planNudgeOn');
@@ -370,6 +403,26 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
   const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-goals')).items.map(g => g.title).join());
   ok('ignored, the goals stay as they were', kept === 'Long night,Self-settling' &&
     await p.evaluate(() => document.getElementById('goalPlanOffer').hidden), kept);
+
+  // ---------- tonight moved, on both phones ----------
+  await p.evaluate(() => document.getElementById('routineBack').click());
+  await p.evaluate(() => document.querySelector('#tonightShiftBar [data-shift="-30"]').click());
+  await p.waitForTimeout(150);
+  await sync();
+  let up = JSON.parse(gh.file).tonightShift;
+  ok('a move goes up for the other phone', up && up.mins === -30 && up.by === 'Evgeny' && /^\d{4}-\d\d-\d\d$/.test(up.day), up);
+  const later = JSON.parse(gh.file);
+  later.tonightShift = { day: up.day, mins: 15, updatedAt: new Date(Date.parse(up.updatedAt) + 60000).toISOString(), by: 'Anna' };
+  store(JSON.stringify(later));
+  await sync();
+  const here = await p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-tonight-shift')));
+  ok('and a later move from the other phone comes down', here.mins === 15 && here.by === 'Anna', here);
+  later.tonightShift = { day: up.day, mins: -60, updatedAt: '2026-01-01T00:00:00.000Z', by: 'Anna' };
+  store(JSON.stringify(later));
+  await sync();
+  ok('an older one does not, and ours goes back up', await p.evaluate(() =>
+    JSON.parse(localStorage.getItem('baby-tracker-tonight-shift')).mins) === 15 &&
+    JSON.parse(gh.file).tonightShift.mins === 15);
   await sctx.close();
 
   // A phone that does not set the goals is never offered one.
