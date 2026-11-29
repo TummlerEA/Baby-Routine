@@ -117,6 +117,7 @@ const TZ = process.env.TZ || 'UTC';
   ok('and saves a change of it', (await newest()).side === 'L');
 
   // Handover.
+  await page.click('#moreOpen'); await page.waitForTimeout(250);
   await page.click('#handoverOpen'); await page.waitForTimeout(400);
   const ho = await page.evaluate(() => document.getElementById('screenHandover').textContent);
   ok('the handover names the side', /Last [^.]*left side/.test(ho) && !/breast, left side/.test(ho), ho.slice(0, 400));

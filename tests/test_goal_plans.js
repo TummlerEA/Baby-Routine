@@ -100,11 +100,11 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
   await page.waitForTimeout(300);
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-goals')).items);
   const openRoutine = async () => {
-    await page.evaluate(() => document.getElementById('routineOpen').click());
+    await page.evaluate(() => document.getElementById('goalsOpen').click());
     await page.waitForTimeout(250);
   };
   const back = async () => {
-    await page.evaluate(() => document.getElementById('routineBack').click());
+    await page.evaluate(() => document.getElementById('goalsBack').click());
     await page.waitForTimeout(250);
   };
 
@@ -338,7 +338,7 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
     items.map(g => g.title).join() === 'Long night,Fewer night feeds' && items[0].plan.length === 2 &&
     items[0].id === 'g1' && items[1].plan.length === 0, items);
 
-  await p.evaluate(() => document.getElementById('routineOpen').click());
+  await p.evaluate(() => document.getElementById('goalsOpen').click());
   await p.waitForTimeout(250);
   const prog = await p.evaluate(() => {
     const box = document.querySelector('#goalList .goal-item[data-index="0"] .goal-progress');
@@ -357,15 +357,15 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
   ok('the progress copy stays on the phone', JSON.stringify(doc).indexOf('first_stretch') === -1);
 
   gh.progress = null;
-  await p.evaluate(() => document.getElementById('routineBack').click());
+  await p.evaluate(() => document.getElementById('goalsBack').click());
   await sync();
-  await p.evaluate(() => document.getElementById('routineOpen').click());
+  await p.evaluate(() => document.getElementById('goalsOpen').click());
   await p.waitForTimeout(250);
   ok('once the file is gone, so is the block', await p.evaluate(() =>
     !document.querySelector('.goal-progress') && !localStorage.getItem('baby-tracker-goals-progress')));
 
   // ---------- a plan proposed by the diary chat ----------
-  await p.evaluate(() => document.getElementById('routineBack').click());
+  await p.evaluate(() => document.getElementById('goalsBack').click());
   gh.plan = JSON.stringify({ updatedAt: '2026-11-29T09:00:00Z', note: 'Two weeks, then review',
     items: [{ title: 'Long night', target: 'One stretch of 4 hours', start: '2026-11-29', review: '2026-12-13',
       plan: [{ text: 'Dream feed', at: '22:30' }, { text: 'Bedtime', at: '20:00' }, { text: 'Wait 3 h' }] },
@@ -395,9 +395,9 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
 
   gh.planSha = 'q2';
   gh.plan = JSON.stringify({ items: [{ title: 'Something else' }] });
-  await p.evaluate(() => document.getElementById('routineBack').click());
+  await p.evaluate(() => document.getElementById('goalsBack').click());
   await sync();
-  await p.evaluate(() => document.getElementById('routineOpen').click()); await p.waitForTimeout(250);
+  await p.evaluate(() => document.getElementById('goalsOpen').click()); await p.waitForTimeout(250);
   ok('a changed file is offered again', await p.evaluate(() => !document.getElementById('goalPlanOffer').hidden));
   await p.click('#goalPlanIgnore'); await p.waitForTimeout(200);
   const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('baby-tracker-goals')).items.map(g => g.title).join());
@@ -405,7 +405,7 @@ const card = i => '#goalList .goal-item[data-index="' + i + '"]';
     await p.evaluate(() => document.getElementById('goalPlanOffer').hidden), kept);
 
   // ---------- tonight moved, on both phones ----------
-  await p.evaluate(() => document.getElementById('routineBack').click());
+  await p.evaluate(() => document.getElementById('goalsBack').click());
   await p.evaluate(() => document.querySelector('#tonightShiftBar [data-shift="-30"]').click());
   await p.waitForTimeout(150);
   await sync();
