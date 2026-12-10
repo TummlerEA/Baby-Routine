@@ -17,7 +17,7 @@
      app.js against a fresh index.html. Bump version.json to the same number
      in the same commit — that is what tells an already-installed copy an
      update exists. test_update.js fails if the two disagree. -->
-<link rel="stylesheet" href="style.css?v=145">
+<link rel="stylesheet" href="style.css?v=146">
 </head>
 <body>
 
@@ -129,6 +129,17 @@
           <span class="plan-soon-icon">🤗</span>
           <span class="plan-soon-text" id="rotaBannerText">—</span>
         </button>
+      </section>
+
+      <section class="goal-plan-offer rota-plan-offer" id="rotaPlanOffer" hidden>
+        <div class="gpo-head"><span class="tp-title">🤗 Carer shifts from the diary</span><span class="tp-goal" id="rotaPlanWhen"></span></div>
+        <p class="goal-progress-note" id="rotaPlanNote" hidden></p>
+        <ul class="rota-plan-list" id="rotaPlanList"></ul>
+        <p class="goal-plan-hint">Apply writes these days into the rota, signed by this phone, and leaves every other day alone. Ignore keeps the rota as it is; a changed file will be offered again.</p>
+        <div class="goal-acts">
+          <button type="button" class="goal-btn goal-wide" id="rotaPlanIgnore">Ignore</button>
+          <button type="button" class="goal-btn goal-wide goal-save" id="rotaPlanApply">Apply</button>
+        </div>
       </section>
 
       <section id="sleepBanner" class="banner banner-sleep" hidden>
@@ -521,6 +532,7 @@
             <p>Once a day is working, two dropdowns appear — <strong>from</strong> and <strong>until</strong> — pre-set to 12:00–18:00 rather than left blank, since changing a sensible default is quicker than typing one in from nothing. Both move in half-hour steps, not one minute at a time. The hours are worked out from the two, shown beside the day and added to the week's total. Moving the start keeps the end where it was when it still comes after it; an end past midnight is marked +1.</p>
             <p>Every shift is its own date: how long a day runs and when it starts can differ from one week to the next, and there is no repeating pattern behind any of it to fight with when the real week does not match last week's. The total for the week on screen sits next to the date range.</p>
             <p>A start time buys a quiet line on the main screen while that shift is on — <strong>Carer here until</strong> the time it ends. A shift with no start time has nothing to count down to, so it stays quiet. Nothing here clocks anyone in or out, and there is no separate record of who actually turned up when — it is settled between the carer and the other parent, not by this app, and this just keeps the shape of it in one place, synced like everything else.</p>
+            <p><strong>Shifts from the diary.</strong> With sync set up, the diary chat can leave proposed shifts in <code>rota-plan.json</code> in the same private repository. A card then appears on the main screen with its note and, for each date, what the rota says now → what it would say. <strong>Apply</strong> writes only those dates — signed by this phone, exactly like a tap on the week — and leaves every other day alone; a date already gone is shown crossed out and skipped. <strong>Ignore</strong> keeps the rota as it is, and that file is not offered again — unless it changes. A file meant for one person's phone names them, matched against the name in Settings, and once the days have been applied and synced the other phone has nothing left to ask.</p>
           </article>
 
           <article class="info-card">
@@ -1721,6 +1733,6 @@
   <button class="toast-action" id="toastAction" hidden>Undo</button>
 </div>
 
-<script src="app.js?v=145"></script>
+<script src="app.js?v=146"></script>
 </body>
 </html>
