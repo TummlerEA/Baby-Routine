@@ -4271,3 +4271,12 @@ button.plan-row { cursor: pointer; }
   width: 100%;
 }
 .gpo-head { align-items: baseline; display: flex; gap: 8px; margin-bottom: 6px; }
+.rota-plan-list { list-style: none; margin: 6px 0 0; padding: 0; font-size: 15px; }
+.rota-plan-list li { align-items: baseline; border-top: 1px solid #2a3a34; display: flex; gap: 10px; padding: 6px 0; }
+.rota-plan-list li:first-child { border-top: 0; }
+.rpl-day { color: var(--text-dim); flex: 0 0 5.5em; font-weight: 600; }
+.rpl-change { flex: 1; overflow-wrap: anywhere; }
+.rpl-change em { color: var(--text-faint); font-size: 13px; font-style: normal; }
+.rota-plan-list li.rpl-past, .rota-plan-list li.rpl-same { color: var(--text-faint); }
+.rota-plan-list li.rpl-past .rpl-change { text-decoration: line-through; text-decoration-color: var(--text-faint); }
+.rota-plan-list li.rpl-past .rpl-change em { text-decoration: none; display: inline-block; }

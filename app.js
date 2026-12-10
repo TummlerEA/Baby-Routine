@@ -420,6 +420,9 @@
   // shopping list. See the comment above normaliseRotaShift for why this is
   // not a recurring weekly pattern.
   var ROTA_SHIFTS_KEY = "baby-tracker-rota-shifts";
+  var ROTA_PLAN_PATH = "rota-plan.json";
+  var ROTA_PLAN_KEY = "baby-tracker-rota-plan";
+  var ROTA_NAME_MAX = 30;
   var NAME_FONT_KEY = "baby-tracker-name-font";
   // Which language the handover screen is read in. A property of the handset
   // and the person holding it, not of the baby, so unlike the name and its
@@ -525,7 +528,7 @@
   // the browser actually loaded. Opened straight from disk there is no query,
   // which is what the fallback is for — a test keeps it level with the HTML.
   var APP_VERSION = (function () {
-    var fallback = "145";
+    var fallback = "146";
     var src = document.currentScript ? document.currentScript.src : "";
     var m = /[?&]v=([^&#]+)/.exec(src);
     return m ? decodeURIComponent(m[1]) : fallback;
@@ -1154,13 +1157,15 @@
     var date = (typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date)) ? raw.date : "";
     if (!date) return null;
     var updatedAt = typeof raw.updatedAt === "string" ? raw.updatedAt : new Date().toISOString();
-    if (raw.deleted) return { id: date, date: date, deleted: true, updatedAt: updatedAt };
-    if (raw.off) return { id: date, date: date, off: true, updatedAt: updatedAt };
+    var by = cleanText(raw.by || "", ROTA_NAME_MAX);
+    var signed = function (shift) { if (by) shift.by = by; return shift; };
+    if (raw.deleted) return signed({ id: date, date: date, deleted: true, updatedAt: updatedAt });
+    if (raw.off) return signed({ id: date, date: date, off: true, updatedAt: updatedAt });
     var hours = Number(raw.hours);
     var validHours = (hours > 0 && hours <= 24) ? Math.round(hours * 2) / 2 : 0;
     if (!validHours) return null;
     var start = (typeof raw.start === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.start)) ? raw.start : "";
-    return { id: date, date: date, hours: validHours, start: start, updatedAt: updatedAt };
+    return signed({ id: date, date: date, hours: validHours, start: start, updatedAt: updatedAt });
   }
 
   function loadRotaShifts() {
@@ -1235,10 +1240,19 @@
   // One call for both working states: pass hours (and optionally a start
   // time) to record a shift, or { off: true } to record the day as off.
   function saveRotaDay(dateKey, fields) {
+    setRotaDay(dateKey, fields);
+    return saveRotaShifts(rotaShifts);
+  }
+
+  // The record itself, stamped and signed by this phone, without saving —
+  // so a whole plan of days goes up as one save and one sync.
+  function setRotaDay(dateKey, fields) {
     var existing = rotaShifts.filter(function (s) { return s.date === dateKey; })[0];
     var record = existing || { id: dateKey, date: dateKey };
     record.deleted = false;
     record.updatedAt = new Date().toISOString();
+    var me = loadAuthor();
+    if (me) record.by = me; else delete record.by;
     if (fields.off) {
       record.off = true;
       delete record.hours;
@@ -1249,7 +1263,7 @@
       record.start = fields.start || "";
     }
     if (!existing) rotaShifts.push(record);
-    return saveRotaShifts(rotaShifts);
+    return record;
   }
 
   // Back to nothing recorded at all — not "off", which is itself a record.
@@ -1258,6 +1272,8 @@
     if (!existing) return true;
     existing.deleted = true;
     existing.updatedAt = new Date().toISOString();
+    var me = loadAuthor();
+    if (me) existing.by = me; else delete existing.by;
     return saveRotaShifts(rotaShifts);
   }
 
@@ -2657,6 +2673,12 @@
     rotaWeekRange: document.getElementById("rotaWeekRange"),
     rotaWeekTotal: document.getElementById("rotaWeekTotal"),
     rotaWeekDays: document.getElementById("rotaWeekDays"),
+    rotaPlanOffer: document.getElementById("rotaPlanOffer"),
+    rotaPlanWhen: document.getElementById("rotaPlanWhen"),
+    rotaPlanNote: document.getElementById("rotaPlanNote"),
+    rotaPlanList: document.getElementById("rotaPlanList"),
+    rotaPlanApply: document.getElementById("rotaPlanApply"),
+    rotaPlanIgnore: document.getElementById("rotaPlanIgnore"),
     screenHelper: document.getElementById("screenHelper"),
     helperOpen: document.getElementById("helperOpen"),
     helperTopOpen: document.getElementById("helperTopOpen"),
@@ -9102,7 +9124,7 @@
   // whether any month of the archive has been written since we last looked.
   function remoteListing(config) {
     return listRemoteDir(config, "").then(function (entries) {
-      var found = { logSha: null, archiveSha: null, journalSha: null, progressSha: null, planSha: null };
+      var found = { logSha: null, archiveSha: null, journalSha: null, progressSha: null, planSha: null, rotaPlanSha: null };
       entries.forEach(function (entry) {
         if (!entry) return;
         if (entry.name === SYNC_PATH) found.logSha = entry.sha || null;
@@ -9110,6 +9132,7 @@
         if (entry.name === DNOTES_ROOT && entry.type === "dir") found.journalSha = entry.sha || null;
         if (entry.name === GOALS_PROGRESS_PATH && entry.type === "file") found.progressSha = entry.sha || null;
         if (entry.name === GOALS_PLAN_PATH && entry.type === "file") found.planSha = entry.sha || null;
+        if (entry.name === ROTA_PLAN_PATH && entry.type === "file") found.rotaPlanSha = entry.sha || null;
       });
       return found;
     });
@@ -9948,6 +9971,8 @@
         return syncGoalsProgress(config, lastListing);
       }).then(function () {
         return syncGoalsPlan(config, lastListing);
+      }).then(function () {
+        return syncRotaPlan(config, lastListing);
       }).then(function () { return result; }, function () { return result; });
     }).then(function (result) {
       if (run !== syncRun) return false;
@@ -11320,6 +11345,167 @@
     renderRotaWeek();
     showScreen("rota");
   });
+
+  // ---------- carer rota: shifts proposed by the diary chat ----------
+
+  // rota-plan.json: { updatedAt, note, for?, shifts: [{ date, start, hours }
+  // or { date, off: true }] } — the same shape as a rota day, written by the
+  // diary chat and only ever read here. Kept on this phone once read, with
+  // the sha it came with and the last sha somebody here answered, so the
+  // same file is never offered twice and a changed one is offered afresh.
+  // "for", when given, names the phone it is meant for (Settings → your
+  // name); without it any phone that syncs may take it. This phone's alone:
+  // never synced, exported or shared.
+  function sanitiseRotaPlan(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Array.isArray(raw.shifts)) return null;
+    var seen = {};
+    var shifts = [];
+    raw.shifts.forEach(function (item) {
+      if (!item || typeof item !== "object" || item.deleted) return;
+      var shift = normaliseRotaShift({ date: item.date, start: item.start, hours: item.hours, off: !!item.off, updatedAt: "" });
+      if (!shift || seen[shift.date] || shifts.length >= 62) return;
+      seen[shift.date] = true;
+      var out = { date: shift.date };
+      if (shift.off) out.off = true; else { out.hours = shift.hours; out.start = shift.start; }
+      shifts.push(out);
+    });
+    if (!shifts.length) return null;
+    shifts.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    var at = new Date(String(raw.updatedAt || ""));
+    return { shifts: shifts, note: cleanText(raw.note, 300), who: cleanText(raw["for"] || "", ROTA_NAME_MAX),
+      updatedAt: isNaN(at.getTime()) ? "" : at.toISOString() };
+  }
+
+  function loadRotaPlan() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(ROTA_PLAN_KEY) || "null");
+      if (raw && typeof raw === "object") {
+        return { sha: String(raw.sha || ""), answered: String(raw.answered || ""),
+          data: raw.data ? sanitiseRotaPlan(raw.data) : null };
+      }
+    } catch (e) { /* read again on the next sync */ }
+    return { sha: "", answered: "", data: null };
+  }
+
+  var rotaPlan = loadRotaPlan();
+
+  function storeRotaPlan() {
+    try {
+      var data = rotaPlan.data ? { updatedAt: rotaPlan.data.updatedAt, note: rotaPlan.data.note,
+        "for": rotaPlan.data.who, shifts: rotaPlan.data.shifts } : null;
+      localStorage.setItem(ROTA_PLAN_KEY, JSON.stringify({ sha: rotaPlan.sha, answered: rotaPlan.answered, data: data }));
+    } catch (e) { /* offered from memory until the next sync */ }
+  }
+
+  function rotaPlanDayLabel(shift) {
+    if (!shift) return "nothing set";
+    if (shift.off) return "Off";
+    if (!shift.start) return rotaHoursLabel(shift.hours);
+    var end = (rotaClockMinutes(shift.start) + Math.round(shift.hours * 60)) % (24 * 60);
+    return shift.start + "–" + pad2(Math.floor(end / 60)) + ":" + pad2(end % 60);
+  }
+
+  function sameRotaDay(have, want) {
+    if (!have) return false;
+    if (want.off) return !!have.off;
+    return !have.off && have.hours === want.hours && (have.start || "") === (want.start || "");
+  }
+
+  // Each day of the plan against the rota as it stands: a day already gone
+  // is passed over, and a day that already reads the same needs nothing.
+  function rotaPlanRows(now) {
+    if (!rotaPlan.data) return [];
+    var today = dayKeyOf(now || new Date());
+    return rotaPlan.data.shifts.map(function (want) {
+      var have = rotaShiftFor(want.date);
+      return { want: want, have: have, past: want.date < today, same: sameRotaDay(have, want) };
+    });
+  }
+
+  // Something to offer: a file read and not yet answered, meant for this
+  // phone, on a phone that syncs, with at least one day still to come that
+  // it would actually change — so once one phone has applied it and the
+  // days have synced across, the other has nothing left to ask.
+  function rotaPlanWaiting(now) {
+    var d = rotaPlan.data;
+    if (!d || !rotaPlan.sha || rotaPlan.sha === rotaPlan.answered || !syncConfig) return false;
+    if (d.who && !sameName(loadAuthor(), d.who)) return false;
+    return rotaPlanRows(now).some(function (r) { return !r.past && !r.same; });
+  }
+
+  function syncRotaPlan(config, listing) {
+    if (!listing) return Promise.resolve();
+    var sha = listing.rotaPlanSha || null;
+    if (!sha) {
+      if (rotaPlan.data) {
+        rotaPlan.data = null;
+        rotaPlan.sha = "";
+        storeRotaPlan();
+        renderRotaPlanOffer();
+      }
+      return Promise.resolve();
+    }
+    if (rotaPlan.sha === sha) return Promise.resolve();
+    return getRemoteFile(config, ROTA_PLAN_PATH).then(function (got) {
+      if (!got) return;
+      var parsed = null;
+      try { parsed = JSON.parse(got.text); } catch (e) { parsed = null; }
+      rotaPlan.sha = got.sha || sha;
+      rotaPlan.data = sanitiseRotaPlan(parsed);
+      storeRotaPlan();
+      renderRotaPlanOffer();
+    });
+  }
+
+  function renderRotaPlanOffer() {
+    var now = new Date();
+    var waiting = rotaPlanWaiting(now);
+    el.rotaPlanOffer.hidden = !waiting;
+    if (!waiting) return;
+    var d = rotaPlan.data;
+    el.rotaPlanWhen.textContent = d.updatedAt ? "written " + shortDayMonth(dayKeyOf(new Date(d.updatedAt))) : "";
+    el.rotaPlanNote.hidden = !d.note;
+    el.rotaPlanNote.textContent = d.note;
+    el.rotaPlanList.innerHTML = rotaPlanRows(now).map(function (r) {
+      var day = dayKeyDate(r.want.date);
+      var label = WEEKDAYS[day.getDay()].slice(0, 3) + " " + shortDayMonth(r.want.date);
+      var change = r.same ? escapeHtml(rotaPlanDayLabel(r.want)) + " — already set"
+        : escapeHtml(rotaPlanDayLabel(r.have)) + " → <strong>" + escapeHtml(rotaPlanDayLabel(r.want)) + "</strong>";
+      return '<li class="' + (r.past ? "rpl-past" : r.same ? "rpl-same" : "rpl-new") + '">' +
+        '<span class="rpl-day">' + escapeHtml(label) + '</span>' +
+        '<span class="rpl-change">' + change + (r.past ? ' <em>past — skipped</em>' : '') + '</span></li>';
+    }).join("");
+  }
+
+  // Only the days named, and only those still to come; each one stamped and
+  // signed here exactly as a tap on the week would, then one save and sync.
+  function applyRotaPlan() {
+    var now = new Date();
+    if (!rotaPlanWaiting(now)) return;
+    var changed = 0;
+    rotaPlanRows(now).forEach(function (r) {
+      if (r.past || r.same) return;
+      setRotaDay(r.want.date, r.want.off ? { off: true } : { hours: r.want.hours, start: r.want.start });
+      changed++;
+    });
+    var answered = rotaPlan.sha;
+    if (!saveRotaShifts(rotaShifts)) return;
+    rotaPlan.answered = answered;
+    storeRotaPlan();
+    renderRotaPlanOffer();
+    renderRotaBanner();
+    if (!el.screenRota.hidden) renderRotaWeek();
+    showToast(changed + (changed === 1 ? " day" : " days") + " written into the rota");
+  }
+
+  function ignoreRotaPlan() {
+    rotaPlan.answered = rotaPlan.sha;
+    storeRotaPlan();
+    renderRotaPlanOffer();
+  }
+
+  el.rotaPlanApply.addEventListener("click", applyRotaPlan);
+  el.rotaPlanIgnore.addEventListener("click", ignoreRotaPlan);
 
   // ---------- handover: the words ----------
 
@@ -18805,6 +18991,7 @@
     renderRoutineStrip();
     renderTonightPlan();
     renderGoalsPlanBanner();
+    renderRotaPlanOffer();
     recordGuesses(new Date());
     // Only while it is being looked at: it reads the whole log, and nobody is
     // served by rebuilding it behind a screen nobody is on.
