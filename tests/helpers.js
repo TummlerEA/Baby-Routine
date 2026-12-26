@@ -64,6 +64,31 @@ function source(name) {
   return fs.readFileSync(path.join(ROOT, name), "utf8");
 }
 
+// The app served over http on a free local port, for checks that reload the
+// page: Chromium now and then hands a file:// page that has just reloaded an
+// empty localStorage — in a test browser only; the app itself is served over
+// https. Resolves to { server, APP }; close the server when done.
+var SERVE_TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
+  ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+function serve() {
+  var http = require("http");
+  var server = http.createServer(function (req, res) {
+    var rel = decodeURIComponent(req.url.split(/[?#]/)[0]).replace(/^\/+/, "") || "index.html";
+    var file = path.join(ROOT, rel);
+    if (file.indexOf(ROOT) !== 0) { res.writeHead(403); res.end(); return; }
+    fs.readFile(file, function (err, data) {
+      if (err) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { "Content-Type": SERVE_TYPES[path.extname(file)] || "application/octet-stream" });
+      res.end(data);
+    });
+  });
+  return new Promise(function (ok) {
+    server.listen(0, "127.0.0.1", function () {
+      ok({ server: server, APP: "http://127.0.0.1:" + server.address().port + "/index.html" });
+    });
+  });
+}
+
 // The tally. Every check prints only when it fails, so a passing run is one
 // line and a failing one is exactly as long as the list of problems.
 function tally() {
@@ -88,4 +113,4 @@ function tally() {
   };
 }
 
-module.exports = { ROOT: ROOT, APP: APP, launch: launch, source: source, tally: tally };
+module.exports = { ROOT: ROOT, APP: APP, launch: launch, source: source, tally: tally, serve: serve };
