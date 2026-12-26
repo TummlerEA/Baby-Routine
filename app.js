@@ -528,7 +528,7 @@
   // the browser actually loaded. Opened straight from disk there is no query,
   // which is what the fallback is for — a test keeps it level with the HTML.
   var APP_VERSION = (function () {
-    var fallback = "146";
+    var fallback = "147";
     var src = document.currentScript ? document.currentScript.src : "";
     var m = /[?&]v=([^&#]+)/.exec(src);
     return m ? decodeURIComponent(m[1]) : fallback;
@@ -17542,7 +17542,7 @@
       en: "Sleep is a toggle: tap it when the baby goes down and it turns into Wake up; tap it again when they wake, and the app works out how long they slept.",
       ru: "«Sleep» работает как переключатель: нажмите, когда малыш уснул, — кнопка станет «Wake up». Нажмите ещё раз, когда проснётся, и приложение посчитает, сколько он спал." },
     { id: "combo", title: { en: "Woke, nappy and feed in one tap", ru: "Проснулся, подгузник и кормление одним нажатием" }, go: { main: "btnWakeChangeFeed" },
-      words: "combo three once together sequence woke nappy feed три сразу одной вместе последовательн",
+      words: "combo three once together sequence woke nappy feed tap три сразу одной вместе последовательн нажатием",
       en: "While the baby is asleep, Woke → nappy change → feeding sits below the three buttons and logs all three at once: a wake-up ten minutes ago, a nappy five minutes ago and a feed now. Undo removes all three. It is hidden while the baby is awake, so it cannot be hit just after logging a wake-up. It never turns on any sound.",
       ru: "Пока ребёнок спит, под тремя кнопками есть «Woke → nappy change → feeding»: одно нажатие записывает пробуждение 10 минут назад, подгузник 5 минут назад и кормление сейчас. «Undo» отменяет все три. Когда ребёнок не спит, кнопка скрыта, чтобы её нельзя было задеть сразу после отметки «проснулся». Звук при этом не включается." },
     { id: "edit", title: { en: "Fixing or deleting an entry", ru: "Исправить или удалить запись" }, go: { main: "logToggle" },
@@ -17578,7 +17578,7 @@
       en: "Daily routine, behind ⋯ in the top bar, is the day by the clock: when each sleep starts and ends, and where the feeds fall. Switched on, the main screen says what comes next and how long the baby has been awake against it.",
       ru: "Daily routine в меню ⋯ вверху — режим дня по часам: когда начинается и заканчивается каждый сон и где кормления. Если включить, на главном экране будет видно, что дальше и сколько малыш уже бодрствует." },
     { id: "intervals", title: { en: "How often feeds are due", ru: "Как часто кормить по плану" }, go: { settings: "intervalFeed" },
-      words: "*interval *intervals hours gap planned *интервал каждые часа промежуток",
+      words: "*interval *intervals hours gap planned *often *due *интервал каждые часа промежуток *часто",
       en: "Settings → Planned intervals sets how far apart feeds, nappies and sleeps are expected — three hours by default. What's next on the main screen counts from those.",
       ru: "Settings → «Planned intervals» — через сколько ждать кормление, подгузник и сон (по умолчанию 3 часа). От них считается «What's next» на главном экране." },
     { id: "night", title: { en: "When the night starts", ru: "Когда начинается ночь" }, go: { settings: "nightStart" },
@@ -17638,7 +17638,7 @@
       en: "Settings → Baby: the name, the date of birth and how the baby is fed (breast, formula or mixed). Breastfed splits the Feed button into L | R.",
       ru: "Settings → «Baby»: имя, дата рождения и тип кормления (грудь, смесь или смешанное). При грудном кнопка Feed делится на L | R." },
     { id: "font", title: { en: "The name's style", ru: "Шрифт имени" }, go: { settings: "nameFontsToggle" },
-      words: "font style lettering pretty шрифт стиль надпись",
+      words: "*font *style lettering pretty name *шрифт *стиль надпись",
       en: "Settings → Baby has a choice of styles for the name at the top of the screen.",
       ru: "Settings → «Baby» — выбор шрифта для имени вверху экрана." },
     { id: "ai", title: { en: "Asking a bigger AI", ru: "Спросить большой AI" }, go: { settings: "aiEnabled" },
@@ -18009,19 +18009,47 @@
 
   // Lit up for a moment where it was found, so "it's under Settings" ends
   // with the thing itself in front of you rather than a hunt for it.
-  function helperSpotlight(id) {
+  //
+  // Never something hidden: a lit button nobody can see is the same as no
+  // answer at all. Breastfed or mixed, Feed is split into L | R and the
+  // plain button is hidden, so the split is lit instead; the one-tap
+  // woke/nappy/feed shows only while the baby is asleep, so awake it is the
+  // row of buttons it appears under. Anything else hidden falls back to the
+  // nearest part of the screen around it that can be seen.
+  var HELPER_SPOT_STANDINS = { btnFeed: "feedSplit", btnWakeChangeFeed: "actions" };
+
+  function helperSeen(node) {
+    return !!(node && node.getClientRects().length && getComputedStyle(node).visibility !== "hidden");
+  }
+
+  function helperSpotTarget(id) {
     var target = document.getElementById(id);
+    if (!target || helperSeen(target)) return target;
+    var standin = document.getElementById(HELPER_SPOT_STANDINS[id] || "");
+    if (helperSeen(standin)) return standin;
+    var up = target.parentElement;
+    while (up && up !== document.body && !helperSeen(up)) up = up.parentElement;
+    return up && up !== document.body ? up : target;
+  }
+
+  function helperSpotlight(id) {
+    var target = helperSpotTarget(id);
     if (!target) return;
     var spot = target.closest("label") || target;
     [].forEach.call(document.querySelectorAll(".helper-spot"), function (lit) {
       lit.classList.remove("helper-spot");
     });
-    setTimeout(function () {
+    // One light at a time, on one clock: the same button lit twice in a row
+    // must not be put out early by the first time's timer.
+    clearTimeout(helperSpotTimer);
+    helperSpotTimer = setTimeout(function () {
       if (spot.scrollIntoView) spot.scrollIntoView({ block: "center" });
       spot.classList.add("helper-spot");
-      setTimeout(function () { spot.classList.remove("helper-spot"); }, 2600);
+      helperSpotTimer = setTimeout(function () { spot.classList.remove("helper-spot"); }, 2600);
     }, 60);
   }
+
+  var helperSpotTimer = null;
 
   function helperGo(go) {
     if (go.click) {
@@ -18062,7 +18090,7 @@
   // make — with an undo right there.
   var HELPER_QUESTION_START = /^(is|are|did|does|do|was|were|when|how|what|where|why|which|can|could|has|have|should|will)\b/;
   var HELPER_QUESTION_WORD = /(^|[^а-я])(когда|сколько|как|где|почему|зачем|ли|что|какой|какая|какие)([^а-я]|$)/;
-  var HELPER_NOT_A_LOG = /button|setting|how|help|кнопк|настро|помощ|забыл|forgot/;
+  var HELPER_NOT_A_LOG = /button|setting|how|help|one tap|in one go|кнопк|настро|помощ|забыл|forgot|одним нажатием/;
 
   // Every way of saying each thing, with whether it is enough on its own
   // ("покормила") or only with something more alongside it ("кормление
@@ -18377,6 +18405,7 @@
 
   function helperShowTopic(topic, lang) {
     var bubble = helperBubble("bot");
+    bubble.setAttribute("data-topic", topic.id);
     helperText(bubble, "helper-title", topic.title[lang]);
     helperText(bubble, "helper-line", topic[lang]);
     helperButton(bubble, lang === "ru" ? "Открыть →" : "Show me →", function () { helperGo(topic.go); });

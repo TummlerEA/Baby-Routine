@@ -17,28 +17,8 @@ const NOW = new Date(Date.UTC(2026, 10, 6, 10, 0));
 // the page, and Chromium now and then hands a file:// page that has just
 // reloaded an empty localStorage — in a test browser only; the app itself is
 // served over https. Everything else here is exactly as on a phone.
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
-function serve() {
-  const server = http.createServer((req, res) => {
-    const rel = decodeURIComponent(req.url.split(/[?#]/)[0]).replace(/^\/+/, '') || 'index.html';
-    const file = path.join(h.ROOT, rel);
-    if (file.indexOf(h.ROOT) !== 0) { res.writeHead(403); res.end(); return; }
-    fs.readFile(file, (err, data) => {
-      if (err) { res.writeHead(404); res.end(); return; }
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-      res.end(data);
-    });
-  });
-  return new Promise(ok => server.listen(0, '127.0.0.1', () => ok(server)));
-}
-
 (async () => {
-  const server = await serve();
-  const APP = 'http://127.0.0.1:' + server.address().port + '/index.html';
+  const { server, APP } = await h.serve();
   const b = await h.launch();
   const errs = [];
 

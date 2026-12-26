@@ -13,7 +13,10 @@ const ok = t.ok;
 const FIXED = (() => { const d = new Date(); d.setHours(16, 0, 0, 0); return d; })();
 const MIN = 60e3;
 
+// Served over http: these checks reload the page, and a reloaded file://
+// page in the test browser now and then comes back with localStorage empty.
 (async () => {
+  const { server, APP } = await h.serve();
   const b = await h.launch();
   const errs = [];
 
@@ -27,7 +30,7 @@ const MIN = 60e3;
     }, [seed]);
     const page = await ctx.newPage();
     page.on('pageerror', e => errs.push('ERR ' + e.message));
-    await page.goto(h.APP);
+    await page.goto(APP);
     await page.waitForTimeout(400);
     return { ctx, page };
   }
@@ -110,5 +113,6 @@ const MIN = 60e3;
 
   ok('no page errors', errs.length === 0, errs);
   await b.close();
+  server.close();
   t.done();
 })().catch(e => { console.error(e); process.exit(1); });
