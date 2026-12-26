@@ -1,0 +1,51 @@
+# The app's checks, run by GitHub for free: on every push to main, on every
+# pull request, on the 1st of each month, and by hand. A failing monthly or
+# main-branch run opens (or comments on) an issue labelled checks-failed,
+# which the monthly maintenance agent reads. No secrets are used.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install the browser for the checks
+        working-directory: tests
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run every check
+        run: node tests/run.js 2>&1 | tee checks.log
+        shell: bash
+      - name: Open an issue when a check fails
+        if: failure() && github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const log = fs.existsSync('checks.log') ? fs.readFileSync('checks.log', 'utf8') : '';
+            const failed = log.split('\n').filter(l => /FAIL/.test(l)).slice(0, 40).join('\n') || '(no FAIL lines; see the run)';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = `Checks failed on ${context.eventName} at ${context.sha.slice(0, 7)}.\n\n\`\`\`\n${failed}\n\`\`\`\n\n${run}`;
+            const open = await github.rest.issues.listForRepo({ ...context.repo, labels: 'checks-failed', state: 'open' });
+            if (open.data.length) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: open.data[0].number, body });
+            } else {
+              await github.rest.issues.create({ ...context.repo, title: 'Checks failed', labels: ['checks-failed'], body });
+            }
