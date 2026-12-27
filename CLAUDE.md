@@ -42,7 +42,7 @@ https://tummlerea.github.io/Baby-Routine/ (GitHub Pages, from `main`).
    `gh api -X PUT repos/TummlerEA/Baby-Routine/pulls/N/merge -f merge_method=squash -f sha=<head sha>`.
    Commit messages and file names in English. If `gh` is missing, stop and say so.
 
-## Monthly maintenance (run by a scheduled agent)
+## Monthly maintenance (on the 1st of each month, after the GitHub Actions run)
 
 Goal: find what has come loose and fix it, cheaply. The owner only wants to
 hear what was fixed and what needs their decision.
