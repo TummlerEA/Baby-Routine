@@ -3,6 +3,20 @@
 Newest first. Written by the monthly check (see CLAUDE.md → Monthly maintenance)
 and by hand after an audit.
 
+## 2027-01-01 — v147 (monthly check)
+
+Checked: full suite (71 runs, the walk-through included), open `checks-failed`
+issues (none), docs against the changes since 26 December (only the checks
+workflow and maintenance notes; nothing in the app changed).
+
+Fixed: nothing needed fixing.
+
+Noticed: GitHub had not yet started the monthly scheduled run of the checks
+workflow by the time of this check (scheduled runs can be late); the runs on
+every push to main have all passed.
+
+Waiting for the owner: nothing.
+
 ## 2026-12-26 — v147 (audit by hand)
 
 Checked: full suite (69 runs), a new walk-through of the whole app
